@@ -18,6 +18,10 @@ const work = {
     p.questions.find(q => q.id === qid).content = text;
     await projectStore.updateProject(pid, p);
   },
+  async role({ pid, text }) {
+    const p = await projectStore.readProject(pid);
+    await projectStore.updateProject(pid, { ...p, role: text });
+  },
   async material({ id, notes }) {
     const { list, version } = await lists.readListState('materials');
     await lists.saveList('materials', { base: version, list: list.map(m => m.id === id ? { ...m, notes, notesRich: null } : m) });

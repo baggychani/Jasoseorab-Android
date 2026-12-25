@@ -76,7 +76,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
 
-    // 폰 없이 화면을 눌러 보고 사진을 남기는 시험
+    // 핸드폰 없이 화면을 눌러 보고 사진을 남기는 시험
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.robolectric)

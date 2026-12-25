@@ -17,9 +17,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -31,7 +34,7 @@ class Toast(val text: String, val undo: (() -> Unit)? = null)
 class Incoming(val questionId: String, val text: String)
 
 /**
- * 화면과 저장소 사이. 화면의 글은 바로 바뀌고, 0.4초 뒤에 파일로 저장된다.
+ * 화면과 저장소 사이. 화면의 글은 바로 바뀌고, 손을 멈추면 0.4초 뒤에, 쉬지 않고 쓰면 1초마다 파일로 저장된다.
  * 파일은 언제나 한 줄로 서서 하나씩 쓴다.
  */
 class Desk(
@@ -49,6 +52,9 @@ class Desk(
 
     private val waiting = LinkedHashMap<String, () -> Unit>()
     private var timer: Job? = null
+    /** 늦어도 이때까지는 저장한다. */
+    private var due: Long? = null
+    private val saving = Mutex()
 
     suspend fun open() {
         val loaded = runCatching { withContext(disk) { store.load() } }
@@ -59,31 +65,38 @@ class Desk(
     }
 
     // ---------- 저장 ----------
-    private fun later(key: String, write: () -> Unit) {
+    /** hold: 글이 줄어드는 중이다. 다 지울 때까지 기다려야 저장소가 많이 지운 것을 알아보고 지우기 전의 글을 남긴다. */
+    private fun later(key: String, hold: Boolean = false, write: () -> Unit) {
         waiting.remove(key); waiting[key] = write
+        val now = System.nanoTime() / 1_000_000
+        val limit = due ?: (now + 1000).also { due = it }
         timer?.cancel()
-        timer = scope.launch { delay(400); flush() }
+        timer = scope.launch { delay(if (hold) 400 else (limit - now).coerceIn(0, 400)); flush() }
     }
 
-    private suspend fun flush() {
-        if (waiting.isEmpty()) return
-        val batch = waiting.toMap()
-        waiting.clear()
-        val failed = withContext(disk) { batch.filter { (_, write) -> runCatching(write).isFailure } }
-        for ((key, write) in failed) if (key !in waiting) waiting[key] = write
-        trouble = failed.isNotEmpty()
+    private fun write(batch: Map<String, () -> Unit>) = batch.filterValues { runCatching(it).isSuccess }
+
+    /** 파일에 다 쓴 뒤에야 기다리는 글에서 뺀다. 그 사이에 더 고쳤으면 고친 글은 계속 기다린다. */
+    private fun settle(batch: Map<String, () -> Unit>, done: Map<String, () -> Unit>) {
+        for ((key, write) in done) if (waiting[key] === write) waiting.remove(key)
+        trouble = done.size < batch.size
         if (trouble) { timer?.cancel(); timer = scope.launch { delay(3000); flush() } }
+    }
+
+    /** 한 번 시작한 저장은 끝까지 한다. */
+    private suspend fun flush() = withContext(NonCancellable) {
+        saving.withLock {
+            due = null
+            val batch = waiting.toMap()
+            if (batch.isNotEmpty()) settle(batch, withContext(disk) { write(batch) })
+        }
     }
 
     fun saveNow() {
         timer?.cancel()
+        due = null
         val batch = waiting.toMap()
-        if (batch.isEmpty()) return
-        waiting.clear()
-        val failed = runBlocking { withTimeoutOrNull(3000) { withContext(disk) { batch.filter { (_, write) -> runCatching(write).isFailure } } } } ?: batch
-        waiting.putAll(failed)
-        trouble = failed.isNotEmpty()
-        if (trouble) timer = scope.launch { delay(3000); flush() }
+        if (batch.isNotEmpty()) settle(batch, runBlocking { withTimeoutOrNull(3000) { withContext(disk) { write(batch) } } }.orEmpty())
     }
 
     /** 기다리던 글을 먼저 저장하고 나서 할 일을 한다. 순서가 바뀌면 지운 글이 되살아날 수 있다. */
@@ -109,7 +122,8 @@ class Desk(
         val old = project(project.id)
         if (old?.json == project.json) return
         shelf = shelf.copy(projects = if (old == null) listOf(project) + shelf.projects else shelf.projects.map { if (it.id == project.id) project else it })
-        later("project/${project.id}") { store.save(project) }
+        val shrinks = project.questions.any { q -> q.content.length < (old?.question(q.id)?.content?.length ?: 0) }
+        later("project/${project.id}", shrinks) { store.save(project) }
     }
 
     fun put(pid: String, question: Question) { project(pid)?.let { put(it.replace(question)) } }

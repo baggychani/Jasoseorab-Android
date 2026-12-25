@@ -51,28 +51,44 @@ class PcLoopTest {
                 fun send() { store.writeNotes().let { store.markSent(it.mapTo(HashSet(), Note::id)); late += it } }
                 fun deliver(some: List<Note>) { for (n in some) { File(pc.box, n.fileName).writeText(n.json.stringify(2)); late -= n } }
                 store.connect("folder-1"); receive()
-                val written = mutableSetOf("가", "나"); var n = 0
-                repeat(25) {
+                val written = mutableSetOf("가", "나"); val made = mutableListOf<String>(); var n = 0
+                repeat(35) {
                     now += r.nextLong(1, 400_000)
                     val i = r.nextInt(2); val qid = p.questions[i].id
-                    when (r.nextInt(9)) {
+                    when (r.nextInt(13)) {
                         0, 1 -> { val t = "폰 ${n++}"; written += t; mine().let { store.save(it.replace(it.questions[i].write(t, now))) }; send() }
                         2, 3 -> { val t = "PC ${n++}"; written += t; pc.ask("do" to "write", "pid" to p.id, "qid" to qid, "text" to t) }
                         4 -> store.load().materials.single { it.id == m.id }.let { store.save(it.edit(it.title, "폰 메모 ${n++}", it.tags + "빵$n", now)) }
                         5 -> pc.ask("do" to "material", "id" to m.id, "notes" to "PC 메모 ${n++}")
                         6 -> { deliver(late.shuffled(r).take(r.nextInt(late.size + 1))); pc.ask("do" to "take") }
                         7 -> receive()
+                        9 -> { store.save(mine().edit(role = "핸드폰 직무 ${n++}")); send() }
+                        10 -> pc.ask("do" to "role", "pid" to p.id, "text" to "PC 직무 ${n++}")
+                        11 -> { // 핸드폰에서 새로 쓴 지원서
+                            val t = "폰 ${n++}"; written += t
+                            val new = Project.new("새 지원서 $n", "", "", limit, listOf(Question.new("문항", limit).write(t, now)))
+                            store.save(new); made += new.id; send()
+                        }
+                        12 -> made.randomOrNull(r)?.let { id -> // 새로 쓴 지원서를 이어서 고친다
+                            val t = "폰 ${n++}"; written += t
+                            val x = store.load().projects.single { it.id == id }
+                            store.save(x.replace(x.questions[0].write(t, now))); send()
+                        }
                         8 -> pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now")
                     }
                 }
                 repeat(4) { send(); deliver(late.toList()); pc.ask("do" to "take"); receive(); pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now"); receive() }
                 assertEquals("seed $seed", obj("asks" to 0, "unread" to 0), pc.ask("do" to "state")["ok"])
-                assertEquals("seed $seed", pc.project(p.id).questions.map { it.content }, mine().questions.map { it.content })
+                val ours = store.load().projects.associateBy { it.id }
+                assertEquals("seed $seed", File(pc.root, "projects").list().orEmpty().filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.toSet(), ours.keys)
+                assertEquals("seed $seed", made.toSet() + p.id, ours.keys)
+                fun Project.seen() = Triple(name, role, questions.map { it.title to it.content })
+                for ((id, x) in ours) assertEquals("seed $seed", pc.project(id).seen(), x.seen())
                 val list = readFolder(pc.root).materials!!.map(::Material)
                 assertEquals("seed $seed", list.map { Triple(it.title, it.notes, it.tags) }, store.load().materials.map { Triple(it.title, it.notes, it.tags) })
                 assertTrue("seed $seed", store.writeNotes().isEmpty())
                 // PC판의 화면은 저장 전에 지난 글을 남기지만 이 시험은 저장만 하므로, PC에서 곧바로 고쳐 쓴 PC의 글은 따지지 않는다.
-                val kept = p.questions.flatMap { q -> pc.history(p.id, q.id) + store.history(p.id, q.id).map { it.content } } + mine().questions.map { it.content }
+                val kept = ours.values.flatMap { x -> x.questions.flatMap { q -> pc.history(x.id, q.id) + store.history(x.id, q.id).map { it.content } + q.content } }
                 assertEquals("seed $seed", emptyList<String>(), written.filter { it.startsWith("폰") }.filterNot(kept::contains))
             }
         }
