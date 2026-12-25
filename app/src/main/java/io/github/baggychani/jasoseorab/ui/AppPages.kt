@@ -56,7 +56,6 @@ import io.github.baggychani.jasoseorab.core.LimitUnit
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.ProjectStatus
 import io.github.baggychani.jasoseorab.core.Question
-import io.github.baggychani.jasoseorab.core.QuestionStatus
 import io.github.baggychani.jasoseorab.core.Snapshot
 import io.github.baggychani.jasoseorab.core.TrashKind
 import io.github.baggychani.jasoseorab.core.format
@@ -96,7 +95,7 @@ fun ColumnScope.AppPage(desk: Desk, id: String) {
                 if (q.isEmpty) Txt("아직 쓰지 않은 답변이에요.", plain(15.0), color = Crayon.Faint) else Txt(q.content, plain(16.0, 1.75))
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     val limit = p.limitOf(q)
-                    val state = if (q.isEmpty) limit.describe() else listOfNotNull(limit.progress(q.content), q.status.label.takeIf { q.status != QuestionStatus.Draft }).joinToString(" · ")
+                    val state = if (q.isEmpty) limit.describe() else limit.progress(q.content)
                     Txt(state, plain(13.5), Modifier.weight(1f), color = if (limit.isOver(q.content)) Crayon.Over else Crayon.Soft, lines = 1)
                     if (!q.isEmpty) Link("복사") { context.copy(q.content); desk.toast = Toast("답변을 복사했어요") }
                     Link(if (q.isEmpty) "쓰기" else "고치기") { pages.open(Page.Answer(id, q.id)) }
@@ -176,7 +175,6 @@ fun ColumnScope.AnswerPage(desk: Desk, pid: String, first: String) {
         if (typing) Link("다 썼어요") { focus.clearFocus() }
     }
     if (!typing) {
-        Choices(QuestionStatus.entries, q.status, { it.label }, Modifier.padding(horizontal = 20.dp)) { desk.project(pid)?.question(qid)?.let { now -> desk.put(pid, now.edit(status = it)) } }
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.SpaceBetween) {
             Link("지난 글") { pages.open(Page.Past(pid, qid)) }
             Link("답변 복사", enabled = text.isNotBlank()) { context.copy(text); desk.toast = Toast("답변을 복사했어요") }

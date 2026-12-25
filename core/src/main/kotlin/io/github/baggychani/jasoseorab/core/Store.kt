@@ -365,7 +365,7 @@ class Store(
             mergeHistory(id, pc.history[id].orEmpty())
             if (mine == null) {
                 // 폰에서 지운 지원서는 PC에서 그 뒤로 고친 경우에만 다시 꺼낸다.
-                if (id in trashed && base != null && base.content() == theirs.content()) continue
+                if (id in trashed && base != null && base.projectContent() == theirs.projectContent()) continue
                 writeJson(projectFile(id), theirs)
                 backup("project-$id.json", theirs)
                 if (fromPc) saveLink(PROJECT, id, left.copy(told = theirs), theirs)
@@ -382,8 +382,8 @@ class Store(
             }
             if (merged.json.content() != mine.json.content()) {
                 // PC의 글로 바뀌는 답변은 폰의 글을 지난 글로 남기고 바꾼다.
-                if (link.chosen()) archive(mine, "conflict-mine", "연동 충돌 · 폰에 있던 글")
-                for (q in mine.questions) if (Project(merged.json).question(q.id)?.content != q.content) keep(id, q.id, q.content, "guard", "PC 글로 바뀌기 직전 폰의 글")
+                if (link.chosen()) archive(mine, "conflict-mine", "연동 충돌 · 핸드폰에 있던 글")
+                for (q in mine.questions) if (Project(merged.json).question(q.id)?.content != q.content) keep(id, q.id, q.content, "guard", "PC 글로 바뀌기 직전 핸드폰의 글")
                 save(Project(merged.json)); result.updated++
             }
             if (fromPc) saveLink(PROJECT, id, left.copy(told = merged.told), theirs)
@@ -394,7 +394,7 @@ class Store(
             val seen = raw[id] ?: continue
             if (id in pc.projects) continue
             val (base, left) = linkOf(PROJECT, id, seen).settle(seen, pc.handled)
-            if (left.notes.isEmpty() && readProject(id)?.json?.content() == base?.content()) { deleteProject(id); linkFile(PROJECT, id).delete(); result.removed++ }
+            if (left.notes.isEmpty() && readProject(id)?.json?.projectContent() == base?.projectContent()) { deleteProject(id); linkFile(PROJECT, id).delete(); result.removed++ }
         }
 
         for ((list, theirs) in lists) {
@@ -419,7 +419,7 @@ class Store(
                 if (m.json.content() != a.content()) {
                     result.updated++
                     // 지난 글이 없는 소재와 스펙은, PC가 고른 글로 바뀔 때 폰의 글을 휴지통에 한 장 남긴다.
-                    if (link.chosen()) appendLine(File(trashDir, list.trash), obj("t" to clock(), list.item to list.copy(a, "폰에서 고친 것", clock())).stringify())
+                    if (link.chosen()) appendLine(File(trashDir, list.trash), obj("t" to clock(), list.item to list.copy(a, "핸드폰에서 고친 것", clock())).stringify())
                 }
                 if (!m.clashed) return@flatMap listOf(m.json)
                 result.conflicts += Conflict(list.nameOf(a), "")
@@ -440,10 +440,18 @@ class Store(
         if (!fromPc) return result
 
         // 다 합친 뒤에야 기준을 바꾼다. 중간에 꺼지면 다음에 처음부터 다시 합친다.
-        for ((id, json) in pc.projects) writeJson(File(importBase, "projects/$id.json"), json)
-        if (mayRemove) File(importBase, "projects").listFiles().orEmpty().filter { it.nameWithoutExtension !in pc.projects }.forEach(File::delete)
+        // PC에서 고르기를 기다리는 글은 PC에서 지워졌어도 기준을 남긴다. 고른 뒤에 폰에서도 정리할 수 있다.
+        fun waiting(type: String, id: String) = isSafeId(id) && link(type, id)?.notes.orEmpty().isNotEmpty()
+        for ((id, json) in pc.projects) {
+            val asked = link(PROJECT, id)?.notes.orEmpty().mapTo(HashSet()) { it.json.text("questionId") }
+            val here = json.objects("questions").mapTo(HashSet()) { it.text("id") }
+            val gone = raw[id]?.objects("questions").orEmpty().filter { it.text("id") in asked && it.text("id") !in here }
+            writeJson(File(importBase, "projects/$id.json"), if (gone.isEmpty()) json else json.with("questions" to json.objects("questions") + gone))
+        }
+        if (mayRemove) File(importBase, "projects").listFiles().orEmpty().filter { it.nameWithoutExtension !in pc.projects && !waiting(PROJECT, it.nameWithoutExtension) }.forEach(File::delete)
         for ((list, theirs) in lists) if (theirs != null) {
-            val left = if (mayRemove) emptyList() else rawLists.getValue(list).values.filter { b -> theirs.none { it.text("id") == b.text("id") } }
+            val here = theirs.mapTo(HashSet()) { it.text("id") }
+            val left = rawLists.getValue(list).values.filter { it.text("id") !in here && (!mayRemove || waiting(list.item, it.text("id"))) }
             writeJson(File(importBase, list.file), JsonArray(theirs + left))
         }
         return result

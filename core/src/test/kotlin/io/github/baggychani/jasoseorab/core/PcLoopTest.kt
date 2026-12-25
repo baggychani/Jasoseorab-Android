@@ -1,0 +1,80 @@
+package io.github.baggychani.jasoseorab.core
+
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.ZoneOffset
+import kotlin.random.Random
+
+/** 폰의 실제 코드와 PC판의 실제 코드를 폴더 하나로 이어 본다. PC판 폴더를 알려 줄 때만 돈다. 글은 모두 지어낸 것이다. */
+class PcLoopTest {
+    @get:Rule val folder = TemporaryFolder()
+    private var now = System.currentTimeMillis()
+
+    private inner class Pc(path: String, val drive: File) : AutoCloseable {
+        val root = File(drive, "Jasoseorab"); val box = File(drive, "Jasoseorab-Phone").apply { mkdirs() }
+        private val node = ProcessBuilder("node", File("../dev/pc-loop.js").canonicalPath, path, drive.path).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+        private val out = node.outputStream.bufferedWriter(); private val answers = node.inputStream.bufferedReader()
+        fun ask(vararg what: Pair<String, Any?>): JsonObject {
+            out.write(obj(*what).stringify() + "\n"); out.flush()
+            val answer = parseJson(answers.readLine() ?: error("PC판이 꺼졌다")) as JsonObject
+            check("error" !in answer) { answer.text("error") }
+            return answer
+        }
+        fun project(id: String) = Project(parseJson(File(root, "projects/$id.json").readText()) as JsonObject)
+        fun history(pid: String, qid: String) = File(root, "history/$pid/$qid.jsonl").takeIf(File::exists)?.readLines().orEmpty().map { (parseJson(it) as JsonObject).text("content") }
+        override fun close() { out.close(); node.waitFor() }
+    }
+
+    @Test fun `어떤 순서로 고치고 이어도 PC판의 실제 코드와 글이 같아진다`() {
+        val path = System.getProperty("jasoseorab.pc").orEmpty()
+        assumeTrue("PC판 폴더를 알려 주지 않았다", path.isNotEmpty())
+        repeat(30) { seed ->
+            val r = Random(seed)
+            val drive = File(folder.root, "s$seed").apply { mkdirs() }
+            val limit = Limit(LimitUnit.Chars, max = 700)
+            val p = Project.new("구름빵집", "제빵", "", limit, listOf("가", "나").map { Question.new("문항 $it", limit).write(it, now) })
+            val m = Material.new(now).edit("식빵 백 번", "처음 메모", listOf("끈기"), now)
+            File(drive, "Jasoseorab/projects").mkdirs()
+            File(drive, "Jasoseorab/projects/${p.id}.json").writeText(p.json.with("updatedAt" to now).stringify(2))
+            File(drive, "Jasoseorab/materials.json").writeText(json(listOf(m.json)).stringify(2))
+            Pc(path, drive).use { pc ->
+                val store = Store(File(drive, "phone/data"), { now }, ZoneOffset.UTC)
+                fun mine() = store.load().projects.single { it.id == p.id }
+                fun receive() = store.receive(readFolder(pc.root))
+                val late = mutableListOf<Note>()
+                fun send() { store.writeNotes().let { store.markSent(it.mapTo(HashSet(), Note::id)); late += it } }
+                fun deliver(some: List<Note>) { for (n in some) { File(pc.box, n.fileName).writeText(n.json.stringify(2)); late -= n } }
+                store.connect("folder-1"); receive()
+                val written = mutableSetOf("가", "나"); var n = 0
+                repeat(25) {
+                    now += r.nextLong(1, 400_000)
+                    val i = r.nextInt(2); val qid = p.questions[i].id
+                    when (r.nextInt(9)) {
+                        0, 1 -> { val t = "폰 ${n++}"; written += t; mine().let { store.save(it.replace(it.questions[i].write(t, now))) }; send() }
+                        2, 3 -> { val t = "PC ${n++}"; written += t; pc.ask("do" to "write", "pid" to p.id, "qid" to qid, "text" to t) }
+                        4 -> store.load().materials.single { it.id == m.id }.let { store.save(it.edit(it.title, "폰 메모 ${n++}", it.tags + "빵$n", now)) }
+                        5 -> pc.ask("do" to "material", "id" to m.id, "notes" to "PC 메모 ${n++}")
+                        6 -> { deliver(late.shuffled(r).take(r.nextInt(late.size + 1))); pc.ask("do" to "take") }
+                        7 -> receive()
+                        8 -> pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now")
+                    }
+                }
+                repeat(4) { send(); deliver(late.toList()); pc.ask("do" to "take"); receive(); pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now"); receive() }
+                assertEquals("seed $seed", obj("asks" to 0, "unread" to 0), pc.ask("do" to "state")["ok"])
+                assertEquals("seed $seed", pc.project(p.id).questions.map { it.content }, mine().questions.map { it.content })
+                val list = readFolder(pc.root).materials!!.map(::Material)
+                assertEquals("seed $seed", list.map { Triple(it.title, it.notes, it.tags) }, store.load().materials.map { Triple(it.title, it.notes, it.tags) })
+                assertTrue("seed $seed", store.writeNotes().isEmpty())
+                // PC판의 화면은 저장 전에 지난 글을 남기지만 이 시험은 저장만 하므로, PC에서 곧바로 고쳐 쓴 PC의 글은 따지지 않는다.
+                val kept = p.questions.flatMap { q -> pc.history(p.id, q.id) + store.history(p.id, q.id).map { it.content } } + mine().questions.map { it.content }
+                assertEquals("seed $seed", emptyList<String>(), written.filter { it.startsWith("폰") }.filterNot(kept::contains))
+            }
+        }
+    }
+}

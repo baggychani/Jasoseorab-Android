@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
@@ -20,9 +19,6 @@ internal fun JsonObject.text(key: String): String =
 
 internal fun JsonObject.number(key: String): Long =
     (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.let { it.longOrNull ?: it.doubleOrNull?.toLong() } ?: 0L
-
-internal fun JsonObject.flag(key: String): Boolean? =
-    (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
 
 internal fun JsonObject.objects(key: String): List<JsonObject> =
     (this[key] as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()

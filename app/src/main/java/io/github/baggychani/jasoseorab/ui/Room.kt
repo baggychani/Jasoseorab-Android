@@ -115,7 +115,7 @@ private fun BoxScope.Failed(desk: Desk) {
     val scope = rememberCoroutineScope()
     Column(Modifier.align(Alignment.Center).padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt("글을 불러오지 못했어요", hand(24.0), color = onWall())
-        Txt("글은 폰에 그대로 있어요.", plain(15.0), color = onWall())
+        Txt("글은 핸드폰에 그대로 있어요.", plain(15.0), color = onWall())
         Row { Btn("다시 열기", R.drawable.btn_yellow) { scope.launch { desk.open() } } }
     }
 }
@@ -339,7 +339,7 @@ private fun BoxScope.Notice(desk: Desk, f: Frame) {
         }
     }
     if (desk.trouble) Box(Modifier.align(Alignment.TopCenter).padding(top = with(LocalDensity.current) { f.top.toDp() } + 4.dp).width(340.dp).height(50.dp).semantics { liveRegion = LiveRegionMode.Assertive }.art(R.drawable.tag_orange), Alignment.Center) {
-        Txt("아직 저장하지 못했어요. 폰의 남은 공간을 확인해 주세요", plain(13.0, 1.3, 700), color = Crayon.Ink, lines = 2)
+        Txt("아직 저장하지 못했어요. 핸드폰의 남은 공간을 확인해 주세요", plain(13.0, 1.3, 700), color = Crayon.Ink, lines = 2)
     }
 }
 

@@ -32,49 +32,59 @@ private val HISTORY_ENTRY = Regex("^data/history/([A-Za-z0-9_-]{1,64})/([A-Za-z0
 
 private val PHONE_ENTRY = Regex("^phone/((?:pc-base/(?:projects/)?|notes/)[A-Za-z0-9_-]{1,80}\\.json|connection\\.json)$")
 
-/** 백업에서 글만 꺼낸다. 하나라도 읽을 수 없으면 아무것도 합치지 않도록 처음부터 다 읽어 본다. */
+private class Entry(val name: String, val size: Long, val read: () -> ByteArray)
+
+/** 백업에서 글만 꺼낸다. */
 internal fun readBackup(file: File): PcCopy {
+    val zip = try { ZipFile(file) } catch (_: IOException) { throw IOException("자소서랍 백업 파일이 아니에요.") }
+    val copy = zip.use { z -> readCopy(z.entries().asSequence().map { e -> Entry(e.name, e.size) { z.getInputStream(e).use { it.readBytes() } } }) }
+    if (copy.projects.isEmpty() && copy.materials == null && copy.specs == null) throw IOException("자소서랍 백업 파일이 아니에요.")
+    return copy
+}
+
+/** PC판의 data 폴더(또는 그 사본)에서 글을 꺼낸다. 폴더에는 아무것도 쓰지 않는다. */
+internal fun readFolder(dir: File): PcCopy =
+    readCopy(dir.walk().filter(File::isFile).map { f -> Entry("data/" + f.relativeTo(dir).invariantSeparatorsPath, f.length(), f::readBytes) })
+
+/** 하나라도 읽을 수 없으면 아무것도 합치지 않도록 처음부터 다 읽어 본다. */
+private fun readCopy(entries: Sequence<Entry>): PcCopy {
     val projects = LinkedHashMap<String, JsonObject>()
     val history = HashMap<String, HashMap<String, List<String>>>()
     var materials: List<JsonObject>? = null
     var specs: List<JsonObject>? = null
     var phone: HashMap<String, ByteArray>? = null
-    val zip = try { ZipFile(file) } catch (_: IOException) { throw IOException("자소서랍 백업 파일이 아니에요.") }
-    zip.use {
-        for (entry in zip.entries()) {
-            val project = PROJECT_ENTRY.matchEntire(entry.name)
-            val past = HISTORY_ENTRY.matchEntire(entry.name)
-            val list = entry.name == "data/materials.json" || entry.name == "data/specs.json"
-            val link = PHONE_ENTRY.matchEntire(entry.name)
-            if (link != null) phone = phone ?: HashMap()
-            if (project == null && past == null && !list && link == null) continue
-            if (entry.size > MAX_ENTRY) throw IOException("너무 큰 파일이 들어 있어요: ${entry.name}")
-            val bytes = zip.getInputStream(entry).use { it.readBytes() }
-            if (link != null) { phone!![link.groupValues[1]] = bytes; continue }
-            val text = bytes.toString(Charsets.UTF_8)
-            if (past != null) { history.getOrPut(past.groupValues[1], ::HashMap)[past.groupValues[2]] = text.lines().filter(String::isNotBlank); continue }
-            val json = runCatching { parseJson(text) }.getOrNull()
-            if (project != null) {
-                val id = project.groupValues[1]
-                if (json !is JsonObject || json.text("id") != id || json["questions"] !is JsonArray || json.objects("questions").any { q -> !isSafeId(q.text("id")) })
-                    throw IOException("읽을 수 없는 지원서가 들어 있어요. PC에서 백업을 다시 만들어 주세요.")
-                projects[id] = json
-            } else {
-                if (json !is JsonArray || json.any { x -> x !is JsonObject || x.text("id").isEmpty() }) throw IOException("읽을 수 없는 목록이 들어 있어요. PC에서 백업을 다시 만들어 주세요.")
-                val items = json.map { x -> x as JsonObject }
-                if (entry.name == "data/materials.json") materials = items else specs = items
-            }
+    for (entry in entries) {
+        val project = PROJECT_ENTRY.matchEntire(entry.name)
+        val past = HISTORY_ENTRY.matchEntire(entry.name)
+        val link = PHONE_ENTRY.matchEntire(entry.name)
+        val list = entry.name == "data/materials.json" || entry.name == "data/specs.json"
+        if (project == null && past == null && !list && link == null) continue
+        if (entry.size > MAX_ENTRY) throw IOException("너무 큰 파일이 들어 있어요: ${entry.name}")
+        val bytes = entry.read()
+        if (link != null) { phone = (phone ?: HashMap()).also { it[link.groupValues[1]] = bytes }; continue }
+        val text = bytes.toString(Charsets.UTF_8)
+        if (past != null) { history.getOrPut(past.groupValues[1], ::HashMap)[past.groupValues[2]] = text.lines().filter(String::isNotBlank); continue }
+        val json = runCatching { parseJson(text) }.getOrNull()
+        if (project != null) {
+            val id = project.groupValues[1]
+            if (json !is JsonObject || json.text("id") != id || json["questions"] !is JsonArray || json.objects("questions").any { q -> !isSafeId(q.text("id")) })
+                throw IOException("읽을 수 없는 지원서가 들어 있어요. PC에서 백업을 다시 만들어 주세요.")
+            projects[id] = json
+        } else {
+            if (json !is JsonArray || json.any { x -> x !is JsonObject || x.text("id").isEmpty() }) throw IOException("읽을 수 없는 목록이 들어 있어요. PC에서 백업을 다시 만들어 주세요.")
+            val items = json.map { x -> x as JsonObject }
+            if (entry.name == "data/materials.json") materials = items else specs = items
         }
     }
-    if (projects.isEmpty() && materials == null && specs == null) throw IOException("자소서랍 백업 파일이 아니에요.")
     return PcCopy(projects, materials, specs, history, readHandled(history["phone-notes"].orEmpty().toSortedMap().values.flatten()), phone)
 }
 
 /** 저장할 때마다 바뀌는 시각을 뺀 내용 */
 internal fun JsonObject.content(): JsonObject = with("updatedAt" to null, "createdAt" to null)
+internal fun JsonObject.projectContent(): JsonObject = content().with("questions" to objects("questions").map { it.content() })
 
-// 앞의 칸이 고른 쪽을 그대로 따라가야 하는 칸. 서식은 그 글과, 상태와 첨삭은 답변과 짝이다.
-private val FOLLOWS = mapOf("content" to listOf("status", "hasWritten", "comments")) +
+// 앞의 칸이 고른 쪽을 그대로 따라가야 하는 칸. 서식은 그 글과, 첨삭은 답변과 짝이다.
+private val FOLLOWS = mapOf("content" to listOf("comments")) +
     listOf("memo", "notes", "situation", "action", "result", "lesson").associateWith { listOf(it + "Rich") }
 
 private class Fields(val json: JsonObject, val told: JsonObject, val clashed: Set<String>)

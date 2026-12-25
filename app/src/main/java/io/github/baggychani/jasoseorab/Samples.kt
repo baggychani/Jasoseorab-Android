@@ -6,7 +6,6 @@ import io.github.baggychani.jasoseorab.core.Material
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.ProjectStatus
 import io.github.baggychani.jasoseorab.core.Question
-import io.github.baggychani.jasoseorab.core.QuestionStatus
 import io.github.baggychani.jasoseorab.core.Shelf
 import io.github.baggychani.jasoseorab.core.Spec
 import io.github.baggychani.jasoseorab.core.SpecKind
@@ -22,7 +21,6 @@ object Samples {
         val limit = Limit(LimitUnit.Chars, max = 700)
         val questions = qa.mapIndexed { i, q ->
             Question.new(q.title, limit.copy(max = q.max)).withId("ex_${id}_$i").write(q.text, 1)
-                .let { if (q.text.isNotEmpty() && due < 0) it.edit(status = QuestionStatus.Done) else it }
         }
         return Project.new(name, role, LocalDate.now().plusDays(due).toString(), limit, questions).withId("ex_$id")
             .let { if (due < 0) it.edit(status = ProjectStatus.Submitted) else it }

@@ -148,7 +148,12 @@ class ScreenTest {
     }
 
     @Test @Config(qualifiers = "w411dp-h891dp-night-xhdpi") fun `어두운 화면`() = tour("어둡게")
-    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `작은 폰과 큰 글씨`() = tour("작게")
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `작은 핸드폰과 큰 글씨`() = tour("작게")
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `가져오기와 백업을 펼친다`() {
+        tap("지원서"); tap("PC에서 쓴 글 가져오기")
+        shot("14-가져오기와 백업")
+    }
 
     @Test fun `서랍을 손으로 당겨 연다`() {
         rule.onNodeWithText("지원서").performTouchInput { down(center); repeat(12) { moveBy(Offset(0f, 30f)); advanceEventTime(16) } }

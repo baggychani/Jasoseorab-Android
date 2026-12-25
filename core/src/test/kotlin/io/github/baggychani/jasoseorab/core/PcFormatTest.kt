@@ -51,14 +51,6 @@ class PcFormatTest {
         assertEquals(p.questions[1].json, next.questions[1].json)
     }
 
-    @Test fun `다 지우면 초안으로 돌아간다`() {
-        val q = Question.new("문항", Limit()).write("글", 1).edit(status = QuestionStatus.Done)
-        assertEquals(QuestionStatus.Done, q.write("글 더", 2).status)
-        assertEquals(QuestionStatus.Draft, q.write("  ", 2).status)
-        assertTrue(q.write("", 2).hasWritten)
-        assertFalse(Question.new("문항", Limit()).hasWritten)
-    }
-
     @Test fun `글 속의 첨삭 자리를 옮긴다`() {
         fun move(before: String, after: String, start: Int, quote: String) =
             moveComments(listOf(obj("id" to "c", "start" to start, "quote" to quote)), before, after).single().let { it.number("start").toInt() to it.text("quote") }

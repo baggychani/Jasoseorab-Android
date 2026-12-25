@@ -46,11 +46,11 @@ value class Note(val json: JsonObject) {
 /** 쪽지에 적을 고친 내용 하나. ids는 어느 글인지 가리키는 칸이다. */
 internal class Change(val kind: String, val ids: List<Pair<String, String>>, val base: JsonElement, val next: JsonElement)
 
-// PC판이 쪽지로 받는 칸. 답변의 상태처럼 PC판이 스스로 맞추는 칸과 저장 시각은 적지 않는다.
-private val SPEC_FIELDS = listOf("kind", "name", "language", "grade", "score", "issuer", "number", "date", "end", "expires", "hours", "notes", "notesRich")
+// PC판이 쪽지로 받는 칸. 첨삭 위치처럼 PC판이 스스로 맞추는 칸과 저장 시각은 적지 않는다.
+private val SPEC_FIELDS = listOf("kind", "name", "language", "grade", "major2", "minor", "score", "issuer", "number", "date", "end", "expires", "hours", "notes", "notesRich")
 private val FIELDS = mapOf(
     PROJECT to listOf("name", "role", "deadline", "url", "memo", "memoRich", "status", "pinned", "defaultLimit"),
-    "question" to listOf("title", "prompt", "memo", "memoRich", "status", "limit", "materialIds"),
+    "question" to listOf("title", "prompt", "memo", "memoRich", "limit", "materialIds"),
     "material" to listOf("title", "period", "role", "tags", "situation", "situationRich", "action", "actionRich", "result", "resultRich", "lesson", "lessonRich", "notes", "notesRich"),
     "spec" to SPEC_FIELDS,
 )
@@ -95,7 +95,7 @@ internal fun JsonObject?.after(note: Note, wants: (String) -> Boolean = { true }
     return when (note.kind) {
         "project.create", "material.create", "spec.create" -> next as JsonObject
         "question.create" -> this?.let { p -> if (p.objects("questions").any { it.text("id") == qid }) p.question { next as JsonObject } else p.with("questions" to p.objects("questions") + (next as JsonObject)) }
-        "question.content" -> if (wants("content")) this?.question { it.with("content" to next) } else this
+        "question.content" -> if (wants("content")) this?.question { Question(it).write((next as JsonPrimitive).content, note.at).json } else this
         "question.update" -> this?.question { it.fill(next as JsonObject) }
         else -> this?.fill(next as JsonObject)
     }

@@ -216,6 +216,26 @@ class NotesTest {
         assertEquals("남는 글", (phone(b.id) ?: store.load().trash.map { Project(it.json) }.single { it.id == b.id }).text())
     }
 
+    @Test fun `PC에서 지운 글을 폰에서 고쳤으면, PC에서 지우기로 고른 뒤에만 폰에서도 치운다`() {
+        val p = joined("처음", "둘째"); val other = project("남는 글"); pc.projects[other.id] = other.json; sync()
+        val q = p.questions[1].id
+        write(p.id, "폰에서 고친 둘째", 1)
+        pc.projects[p.id] = pc.projects.getValue(p.id).let { it.with("questions" to it.objects("questions").filterNot { x -> x.text("id") == q }) }
+        repeat(2) { sync() }
+        assertEquals(listOf("처음", "폰에서 고친 둘째"), phone(p.id)!!.questions.map { it.content })
+        pc.choose(phone = false); sync()
+        assertEquals(listOf("처음"), phone(p.id)!!.questions.map { it.content })
+        assertTrue("폰에서 고친 둘째" in store.history(p.id, q).map { it.content })
+
+        write(p.id, "폰에서 고침"); pc.projects.remove(p.id)
+        repeat(2) { sync() }
+        assertEquals("폰에서 고침", phone(p.id)!!.text())
+        pc.choose(phone = false); sync()
+        assertEquals(null, phone(p.id))
+        assertEquals("폰에서 고침", store.load().trash.map { Project(it.json) }.single { it.id == p.id }.text())
+        assertTrue(send().isEmpty())
+    }
+
     @Test fun `빈 폴더나 다른 사람의 폴더를 읽어도 폰의 글을 치우지 않는다`() {
         val p = joined("처음")
         store.receive(PcCopy(emptyMap(), emptyList(), emptyList(), emptyMap()))

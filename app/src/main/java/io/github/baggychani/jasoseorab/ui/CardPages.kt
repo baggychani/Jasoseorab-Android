@@ -281,20 +281,20 @@ fun ColumnScope.ToolsPage(desk: Desk) {
     }
     Grab { Txt("가져오기와 백업", hand(29.0), Modifier.semantics { heading() }) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp), Arrangement.spacedBy(8.dp)) {
-        Txt("PC의 글을 폰으로", hand(20.0))
-        Txt("PC 자소서랍의 ‘백업’에서 전체 백업 ZIP을 만들어 폰으로 보낸 뒤 골라 주세요. 폰에서 고친 글은 덮어쓰지 않아요.", plain(15.0))
+        Txt("PC의 글을 핸드폰으로", hand(20.0))
+        Txt("PC 자소서랍의 ‘백업’에서 전체 백업 ZIP을 만들어 핸드폰으로 보낸 뒤 골라 주세요. 핸드폰에서 고친 글은 덮어쓰지 않아요.", plain(15.0))
         StripButton(if (busy) "가져오는 중이에요" else "백업 ZIP 고르기", enabled = !busy, height = 62.dp) { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
         result?.fold({ r ->
             val parts = listOfNotNull(r.added.takeIf { it > 0 }?.let { "새로 넣은 것 ${it}개" }, r.updated.takeIf { it > 0 }?.let { "고친 것 ${it}개" }, r.removed.takeIf { it > 0 }?.let { "휴지통으로 옮긴 것 ${it}개" })
             Txt(if (parts.isEmpty() && r.conflicts.isEmpty()) "이미 모두 들어 있어요." else parts.joinToString(", "), plain(15.0, weight = 700), color = Crayon.Blue)
-            if (r.conflicts.isNotEmpty()) Txt("폰과 PC에서 모두 고친 글은 폰의 글을 그대로 두었어요. PC의 글은 답변의 ‘지난 글’이나 따로 만든 소재에 있어요.\n" +
+            if (r.conflicts.isNotEmpty()) Txt("핸드폰과 PC에서 모두 고친 글은 핸드폰의 글을 그대로 두었어요. PC의 글은 답변의 ‘지난 글’이나 따로 만든 소재에 있어요.\n" +
                 r.conflicts.joinToString("\n") { listOf(it.name, it.question).filter(String::isNotBlank).joinToString(" · ", "• ") }, plain(14.5))
-        }, { Txt("가져오지 못했어요. 폰의 글은 그대로예요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
-        Txt("폰의 글을 PC로", hand(20.0), Modifier.padding(top = 14.dp))
+        }, { Txt("가져오지 못했어요. 핸드폰의 글은 그대로예요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
+        Txt("핸드폰의 글을 PC로", hand(20.0), Modifier.padding(top = 14.dp))
         Txt("지원서를 펼쳐 맨 아래의 ‘PC로 보낼 파일 만들기’를 누르면, PC 자소서랍에서 새 지원서로 가져올 수 있어요.", plain(15.0))
-        Txt("폰의 글 백업", hand(20.0), Modifier.padding(top = 14.dp))
-        Txt("지난 글과 휴지통까지 모두 담은 파일을 만들어요. 새 폰에서는 위의 ‘백업 ZIP 고르기’로 되살려요.", plain(15.0))
-        StripButton("백업 파일 만들기", height = 62.dp) { save.launch("자소서랍 폰 백업 ${LocalDate.now()}.zip") }
+        Txt("핸드폰의 글 백업", hand(20.0), Modifier.padding(top = 14.dp))
+        Txt("지난 글과 휴지통까지 모두 담은 파일을 만들어요. 새 핸드폰에서는 위의 ‘백업 ZIP 고르기’로 되살려요.", plain(15.0))
+        StripButton("백업 파일 만들기", height = 62.dp) { save.launch("자소서랍 핸드폰 백업 ${LocalDate.now()}.zip") }
         if (desk.hasSamples) StripButton("예시 치우기", height = 62.dp) { desk.clearSamples() }
         else if (desk.shelf.projects.isNotEmpty()) Unit else StripButton("예시로 둘러보기", height = 62.dp) { desk.addSamples(); pages.close() }
         Txt("자소서랍 ${BuildConfig.VERSION_NAME} · 글꼴 히조이체, Pretendard (OFL)", plain(13.0), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)

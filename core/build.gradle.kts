@@ -18,3 +18,8 @@ dependencies {
     api(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
 }
+
+// PC판의 실제 코드와 이어 보는 시험(PcLoopTest)은 PC판 폴더를 알려 줄 때만 돈다.
+tasks.test {
+    providers.gradleProperty("jasoseorab.pc").orNull?.let { systemProperty("jasoseorab.pc", it) }
+}
