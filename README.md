@@ -67,8 +67,14 @@ Android Studio로 설치한 앱은 ‘자소서랍 개발판’이고 아이콘 
 ## 새 버전 내기
 
 1. `app/build.gradle.kts`의 `versionCode`와 `versionName`을 올리고, `app/src/main/res/raw/changes.json`의 맨 위에 바뀐 점을 쓴다.
-2. 시험을 모두 통과하면 커밋해 올리고, 위의 명령으로 서명된 APK를 만든다.
-3. `node dev/release.js --publish`로 GitHub 릴리스에 `Jasoseorab-버전.apk`와 `update.json`을 올린다. 직접 올릴 때는 `--publish`를 빼면 두 파일이 `app/build/release`에 생긴다. GitHub의 Releases에서 태그를 `v버전`으로 적고 두 파일을 함께 올려 게시한다.
+2. PR을 올리면 GitHub가 시험하고, 한 번 쓰고 버리는 열쇠로 APK를 만들어 가상 핸드폰에 덮어 설치해 본다. 이때는 게시하지 않는다.
+3. `main`에 합치면 같은 일을 정식 열쇠로 다시 하고, 모두 통과하면 릴리스에 `Jasoseorab-버전.apk`와 `update.json`을 게시한다. 하나라도 실패하면 게시하지 않는다. 버전이 그대로면 아무 일도 하지 않는다.
+
+`main`에 새 버전을 합치는 것이 곧 배포다. 규칙은 `.github/workflows/release.yml`에 있다.
+
+**서명 열쇠 넣기 (처음 한 번)**
+
+[새 비밀값](https://github.com/baggychani/Jasoseorab-Android/settings/secrets/actions/new) 화면의 Name에 `ANDROID_SIGNING`, Secret에 `signing.properties`와 열쇠 파일을 묶은 글자를 넣는다. 글자는 두 파일이 있는 폴더에서 `tar -cz signing.properties <열쇠 파일> | base64 -w0`으로 만든다. 비밀값은 넣은 뒤에 아무도 다시 볼 수 없고, 다른 사람이 보낸 PR에도 전해지지 않는다. 이 값이 없으면 `main`에 합쳐도 게시하지 않는다. 합친 뒤에 넣었으면 Actions의 ‘새 버전 게시’에서 Re-run all jobs를 누른다.
 
 앱은 켤 때와 켜 두는 동안 1시간마다 최신 릴리스의 `update.json`을 읽는다. 새 버전이면 첫 화면에서 알려 주고, 글을 쓰는 중에는 끼어들지 않는다. 받은 파일은 크기와 SHA-256, 패키지 이름과 서명을 확인한 뒤에만 설치 화면으로 넘기고, 다르면 지우고 이유를 보여 준다. 한 번 올린 버전의 파일은 바꾸지 않는다. 잘못 나갔으면 고쳐서 더 높은 버전으로 다시 올린다. 안드로이드는 낮은 버전으로 되돌려 설치하지 못한다.
 
