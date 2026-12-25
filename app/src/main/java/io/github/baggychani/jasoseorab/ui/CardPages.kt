@@ -191,7 +191,7 @@ fun ColumnScope.SpecPage(desk: Desk, id: String) {
         Paper(notes, kind.notes, plain(16.0, 1.6), Modifier.fillMaxWidth().heightIn(min = 80.dp), label = "메모")
     }
     Acts {
-        Btn("버리기", R.drawable.btn_yellow) { if (now()?.isBlank != false) pages.close() else pages.toss { desk.toss(TrashKind.Spec, id) } }
+        Btn("버리기") { if (now()?.isBlank != false) pages.close() else pages.toss { desk.toss(TrashKind.Spec, id) } }
         Btn("도로 넣기", R.drawable.btn_blue) { pages.close() }
     }
 }

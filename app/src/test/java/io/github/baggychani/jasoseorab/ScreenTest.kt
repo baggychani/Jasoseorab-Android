@@ -24,12 +24,14 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import io.github.baggychani.jasoseorab.core.DriveTrouble
 import io.github.baggychani.jasoseorab.core.FakeDrive
+import io.github.baggychani.jasoseorab.core.FakeHub
 import io.github.baggychani.jasoseorab.core.Limit
 import io.github.baggychani.jasoseorab.core.LimitUnit
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.Question
 import io.github.baggychani.jasoseorab.core.Shelf
 import io.github.baggychani.jasoseorab.core.Store
+import io.github.baggychani.jasoseorab.core.Updates
 import io.github.baggychani.jasoseorab.core.stringify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -64,8 +66,8 @@ class ScreenTest {
 
     private fun tap(text: String): SemanticsNodeInteraction = rule.onNode(hasText(text) and hasClickAction()).also { it.performClick(); rule.waitForIdle() }
     private fun field(label: String) = rule.onNode(hasContentDescription(label) and hasSetTextAction())
-    private fun shot(name: String) {
-        rule.waitForIdle()
+    private fun shot(name: String) { rule.waitForIdle(); photo(name) }
+    private fun photo(name: String) {
         val file = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
         file.outputStream().use { rule.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -231,6 +233,80 @@ class ScreenTest {
         override suspend fun ask(account: String?, pick: Boolean): Login.Answer { refuse?.let { throw it }; if (expired) throw DriveTrouble(DriveTrouble.Why.Login); return Login.Answer.Key(drive.token) }
         override fun read(data: android.content.Intent?) = Login.Answer.Key(drive.token)
         override suspend fun forget(token: String) = Unit
+    }
+
+    @Test fun `쓰려고 누르면 그 종이로 다가가 화면을 가득 채우고, 닫으면 물러난다`() {
+        rule.runOnUiThread { app.desk.addSamples() }; saved()
+        tap("지원서")
+        rule.onNode(hasText("달팽이문고") and hasClickAction()).performTouchInput { click(Offset(80f, 60f)) }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        fun frames(name: String, vararg at: Long) { var past = 0L; for (ms in at) { rule.mainClock.advanceTimeBy(ms - past); past = ms; photo("$name-$ms") } }
+        rule.onAllNodesWithText("고치기")[0].performClick()
+        frames("다가가기", 32, 96, 160, 256, 480)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        // 뒤의 서랍은 보이지도, 읽히지도 않는다.
+        rule.onNodeWithText("도로 꽂기").assertDoesNotExist()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        frames("물러나기", 96, 200)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onNodeWithText("도로 꽂기").assertExists()
+        tap("도로 꽂기"); tap("서랍 닫기"); tap("소재 창고")
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("떠오른 소재 바로 적기").performClick()
+        frames("소재로 다가가기", 32, 128, 224)
+        rule.mainClock.autoAdvance = true
+    }
+
+    @Test fun `새 버전이 나오면 알려 주고, 받아서 설치 화면을 연다`() = FakeHub().use { hub ->
+        fun until(what: String, done: () -> Boolean) { for (n in 1..1000) { shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeByFrame(); rule.waitForIdle(); if (done()) return; Thread.sleep(10) }; error("기다려도 오지 않음: $what, ${app.update.trouble}") }
+        fun seen(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        val apk = ByteArray(200_000) { it.toByte() }
+        hub.publish("9.9.9", 999, apk, sha256 = "0".repeat(64))
+        app.update.updates = Updates(hub.host); app.update.on = true
+        app.update.fits = { file, release -> release.code == 999 && file.length() == 200_000L }
+        rule.runOnUiThread { app.update.awake() }
+        until("새 버전 소식") { seen("새 버전이 나왔어요") }
+        shot("20-새 버전")
+        // 받은 파일이 올려 둔 것과 다르면 설치하지 않고 이유를 알려 준다.
+        tap("지금 업데이트")
+        until("받기") { app.update.trouble != null && app.update.done == null }
+        assertTrue(seen("받은 파일이 온전하지 않아요"))
+        shot("21-새 버전을 받지 못함")
+        assertEquals(null, shadowOf(app).nextStartedActivity)
+        // 나중에를 누르면 다시 끼어들지 않고 이름표만 남는다.
+        tap("나중에")
+        hub.publish("9.9.9", 999, apk)
+        rule.runOnUiThread { app.update.awake() }
+        until("다시 알아보기") { app.update.found?.sha256?.startsWith("0000") == false }
+        rule.mainClock.advanceTimeBy(2000); rule.waitForIdle()
+        assertTrue(!seen("새 버전이 나왔어요"))
+        shot("22-새 버전 이름표")
+        tap("새 버전")
+        tap("지금 업데이트")
+        until("설치 화면") { app.update.ready != null && app.update.done == null }
+        val screen = shadowOf(app).nextStartedActivity
+        assertEquals("application/vnd.android.package-archive", screen.type)
+        assertEquals("content", screen.data?.scheme)
+        assertTrue(app.contentResolver.openInputStream(screen.data!!)!!.use { it.readBytes() }.contentEquals(apk))
+        shot("23-새 버전 설치하기")
+        rule.runOnUiThread { app.update.asleep() }
+    }
+
+    @Test fun `업데이트하고 처음 열면 새로워진 점을 한 번 보여 준다`() {
+        app.getSharedPreferences("update", 0).edit().putInt("seen", 1).commit()
+        rule.runOnUiThread { app.update.open() }
+        assertTrue(app.update.news.isNotEmpty())
+        rule.activityRule.scenario.recreate()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("새로워진 점").fetchSemanticsNodes().isNotEmpty() }
+        shot("19-새로워진 점")
+        tap("좋아요")
+        assertTrue(app.update.news.isEmpty())
+        rule.runOnUiThread { app.update.open() }
+        assertTrue(app.update.news.isEmpty())
     }
 
     @Test fun `서랍을 손으로 당겨 연다`() {

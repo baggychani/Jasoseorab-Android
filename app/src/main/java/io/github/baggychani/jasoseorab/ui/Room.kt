@@ -227,7 +227,7 @@ private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: P
                 Pic(if (junk > 0) R.drawable.bin else R.drawable.bin_empty, Modifier.size(90.dp))
             }
             Txt(if (junk > 0) "휴지통 $junk" else "휴지통", hand(16.0, 1.0), Modifier.offset(236.dp, 675.dp).clearAndSetSemantics { }, color = onWall(), lines = 1)
-            if (update.found != null) Box(Modifier.offset(16.dp, 655.dp).graphicsLayer { alpha = c.wallShown }.press(idle, "새 버전 보기") { pages.open(Page.Update, it) }.padding(4.dp)) { Tag("새 버전", art = R.drawable.tag_yellow, width = 92.dp, height = 36.dp) }
+            if (update.found != null) Box(Modifier.offset(12.dp, 680.dp).graphicsLayer { alpha = c.wallShown }.press(idle, "새 버전 보기") { pages.open(Page.Update, it) }.padding(4.dp)) { Tag("새 버전", art = R.drawable.tag_yellow, width = 92.dp, height = 36.dp) }
         }
     }
 }

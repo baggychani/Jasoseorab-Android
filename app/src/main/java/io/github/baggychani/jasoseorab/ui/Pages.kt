@@ -180,7 +180,7 @@ private fun GraphicsLayerScope.approach(s: Sheet, w: Float, h: Float) {
     transformOrigin = TransformOrigin(0f, 0f)
     scaleX = k; scaleY = k
     translationX = lerp(from.left, 0f, t); translationY = lerp(from.top, 0f, t)
-    alpha = if (s.origin == null) min(1f, t * 3) else if (s.leaving) min(1f, t / .12f) else 1f
+    alpha = min(1f, t / if (s.origin == null) .3f else .12f)
     clip = true; shape = TopSlice(tall(s, w, h, t))
 }
 
@@ -197,8 +197,9 @@ fun GraphicsLayerScope.behind(above: List<Sheet>, w: Float, h: Float) {
     val k = lerp(1f, min(w / from.width, 1.7f), t)
     transformOrigin = TransformOrigin(0f, 0f)
     scaleX = k; scaleY = k
-    translationX = lerp(from.center.x, w / 2, t) - from.center.x * k
-    translationY = lerp(from.center.y, h / 2, t) - from.center.y * k
+    // 커진 만큼만 움직여, 방의 바깥이 드러나지 않게 한다.
+    translationX = (lerp(from.center.x, w / 2, t) - from.center.x * k).coerceIn(w * (1 - k), 0f)
+    translationY = (lerp(from.center.y, h / 2, t) - from.center.y * k).coerceIn(h * (1 - k), 0f)
 }
 
 private fun GraphicsLayerScope.pose(s: Sheet, h: Float) {
@@ -241,12 +242,12 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
                     lay(paper, 1f)
                     if (cover != null && t < .5f && !sheet.tossed) lay(cover, 1 - t * 2)
                 }) {
-                    Column(margins.align(Alignment.TopCenter).width(390.dp).fillMaxHeight().graphicsLayer { alpha = if (sheet.tossed) 1f else ((sheet.near(h) - .15f) / .5f).coerceIn(0f, 1f) }, content = inside)
+                    Column(margins.align(Alignment.TopCenter).width(390.dp).fillMaxHeight().graphicsLayer { alpha = if (sheet.tossed) 1f else ((sheet.near(h) - .06f) / .4f).coerceIn(0f, 1f) }, content = inside)
                 }
             } else Box(margins.fillMaxSize()) {
                 val small = sheet.page.small
                 Column(
-                    (if (small) Modifier.align(BiasAlignment(0f, -.2f)).padding(vertical = 10.dp).width(352.dp).heightIn(max = 460.dp)
+                    (if (small) Modifier.align(BiasAlignment(0f, -.2f)).padding(vertical = 10.dp).width(352.dp).heightIn(max = if (sheet.page == Page.PickKind) 460.dp else 420.dp)
                     else Modifier.align(Alignment.TopCenter).padding(vertical = 6.dp).width(390.dp))
                         .fillMaxHeight()
                         .onPlaced { sheet.place = it.boundsInRoot() }

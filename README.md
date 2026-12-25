@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="112" alt="">
+
 # 자소서랍 안드로이드
 
 [자소서랍](https://github.com/baggychani/Jasoseorab) PC판의 핸드폰 앱이다. 서랍을 당겨 지원서와 소재, 자격·스펙을 꺼내 보고, 그 자리에서 새로 쓰고 고친다. Kotlin과 Jetpack Compose로 만들었다.
@@ -6,9 +8,9 @@
 
 **APK로 설치하기**
 
-1. 받은 `자소서랍-버전.apk`를 핸드폰에서 누른다.
+1. [릴리스](https://github.com/baggychani/Jasoseorab-Android/releases/latest)에서 `Jasoseorab-버전.apk`를 받아 핸드폰에서 누른다.
 2. ‘출처를 알 수 없는 앱’ 안내가 나오면 그 앱(내 파일, 드라이브 등)에 설치를 허용한다.
-3. 새 APK를 그 위에 설치하면 쓰던 글이 그대로 남는다. 앱을 삭제하면 글도 지워지므로, 먼저 지원서 서랍 맨 아래의 ‘백업’에서 백업 파일을 만든다.
+3. 0.2.0부터는 새 버전이 나오면 앱이 알려 준다. ‘지금 업데이트’를 누르면 받아서 설치 화면까지 열어 주고, 쓰던 글은 그대로 남는다. 앱을 삭제하면 글도 지워지므로, 먼저 지원서 서랍 맨 아래의 ‘백업’에서 백업 파일을 만든다.
 
 **Android Studio로 실행하기**
 
@@ -43,7 +45,7 @@ Android Studio로 설치한 앱은 ‘자소서랍 개발판’이고 아이콘 
 | 폴더 | 내용 |
 |---|---|
 | `core` | 글을 저장하고 합치는 규칙. 안드로이드와 상관없는 순수 코틀린이다. 파일 모양은 PC판의 `data` 폴더와 같다. |
-| `app` | 화면. `ui/Cabinet.kt`가 서랍의 움직임, `ui/Pages.kt`가 종이 뽑기, `ui/Drawers.kt`가 서랍 속, `ui/AppPages.kt`와 `ui/CardPages.kt`가 쓰는 화면이다. `ui/DrivePage.kt`가 PC와 잇는 화면이다. `Desk.kt`가 화면과 저장소를 잇는다. |
+| `app` | 화면. `ui/Cabinet.kt`가 서랍의 움직임, `ui/Pages.kt`가 종이 뽑기, `ui/Drawers.kt`가 서랍 속, `ui/AppPages.kt`와 `ui/CardPages.kt`가 쓰는 화면이다. `ui/DrivePage.kt`가 PC와 잇는 화면, `ui/UpdatePage.kt`가 새 버전을 알리는 화면이다. 글을 쓰고 고치는 종이(`Page.edits`)는 화면을 가득 채운다. `Desk.kt`가 화면과 저장소를 잇는다. |
 | `dev` | PC판의 실제 코드로 형식을 맞춰 보는 도구 |
 
 ## 시험
@@ -52,7 +54,7 @@ Android Studio로 설치한 앱은 ‘자소서랍 개발판’이고 아이콘 
 ./gradlew :core:test :app:testDebugUnitTest
 ```
 
-화면 시험은 핸드폰 없이 앱을 켜서 눌러 보고 `app/build/screens`에 사진을 남긴다. PC판의 저장 형식이 바뀌면 `node dev/pc-fixture.js <PC판 폴더>`로 시험 자료를 다시 만들고, `node dev/pc-check.js <PC판 폴더>`로 핸드폰이 쓴 파일을 PC판이 읽는지 본다. `./gradlew :core:test --tests '*PcLoopTest*' -Pjasoseorab.pc=<PC판 폴더>`는 핸드폰 앱과 PC판의 실제 코드를 이어 놓고, 가짜 드라이브(`core/src/fake`)가 파일을 뒤섞어 늦게 옮겨도 고친 글이 사라지지 않고 같아지는지 본다. `core/build/notes-sample`에는 핸드폰이 쓴 쪽지와 PC가 합친 뒤의 모습이 남는다. 시험 자료는 모두 지어낸 글이다.
+화면 시험은 핸드폰 없이 앱을 켜서 눌러 보고 `app/build/screens`에 사진을 남긴다. PC판의 저장 형식이 바뀌면 `node dev/pc-fixture.js <PC판 폴더>`로 시험 자료를 다시 만들고, `node dev/pc-check.js <PC판 폴더>`로 핸드폰이 쓴 파일을 PC판이 읽는지 본다. `./gradlew :core:test --tests '*PcLoopTest*' -Pjasoseorab.pc=<PC판 폴더>`는 핸드폰 앱과 PC판의 실제 코드를 이어 놓고, 가짜 드라이브(`core/src/fake`)가 파일을 뒤섞어 늦게 옮겨도 고친 글이 사라지지 않고 같아지는지 본다. `core/build/notes-sample`에는 핸드폰이 올린 파일과 PC가 합친 뒤의 모습이 남는다. 시험 자료는 모두 지어낸 글이다.
 
 ## 설치용 APK
 
@@ -61,6 +63,16 @@ Android Studio로 설치한 앱은 ‘자소서랍 개발판’이고 아이콘 
 ```
 
 서명 열쇠는 저장소에 올리지 않는다. 열쇠가 바뀌면 쓰던 앱 위에 설치할 수 없으므로 잃어버리지 않게 따로 보관한다.
+
+## 새 버전 내기
+
+1. `app/build.gradle.kts`의 `versionCode`와 `versionName`을 올리고, `app/src/main/res/raw/changes.json`의 맨 위에 바뀐 점을 쓴다.
+2. 시험을 모두 통과하면 커밋해 올리고, 위의 명령으로 서명된 APK를 만든다.
+3. `node dev/release.js --publish`로 GitHub 릴리스에 `Jasoseorab-버전.apk`와 `update.json`을 올린다.
+
+앱은 켤 때와 켜 두는 동안 1시간마다 최신 릴리스의 `update.json`을 읽는다. 새 버전이면 첫 화면에서 알려 주고, 글을 쓰는 중에는 끼어들지 않는다. 받은 파일은 크기와 SHA-256, 패키지 이름과 서명을 확인한 뒤에만 설치 화면으로 넘기고, 다르면 지우고 이유를 보여 준다. 한 번 올린 버전의 파일은 바꾸지 않는다. 잘못 나갔으면 고쳐서 더 높은 버전으로 다시 올린다. 안드로이드는 낮은 버전으로 되돌려 설치하지 못한다.
+
+이 저장소와 릴리스는 공개되어 있어 누구나 받을 수 있다. 앱에는 비밀값도, 누구의 글도 들어 있지 않다.
 
 ## 글꼴
 
