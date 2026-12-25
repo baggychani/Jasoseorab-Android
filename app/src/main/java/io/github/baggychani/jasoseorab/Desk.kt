@@ -127,10 +127,11 @@ class Desk(
 
     suspend fun history(pid: String, qid: String): List<Snapshot> { flush(); return withContext(disk) { store.history(pid, qid).asReversed() } }
 
-    /** 지난 글을 편집기로 가져온다. 지금 글도 지난 글로 남긴다. */
-    fun bringBack(pid: String, qid: String, text: String) = act("지난 글을 가져오지 못했어요") {
-        val now = project(pid)?.question(qid)?.content ?: return@act
-        withContext(disk) { store.keep(pid, qid, now, "guard", "지난 글로 바꾸기 직전") }
+    /** 지난 글을 편집기로 가져온다. 지금 글을 먼저 지난 글로 남기고, 바로 이어서 저장한다. */
+    fun bringBack(pid: String, qid: String, text: String) {
+        val now = project(pid)?.question(qid)?.content ?: return
+        if (now.isNotBlank()) later("keep/$pid/$qid/${System.nanoTime()}") { store.keep(pid, qid, now, "guard", "지난 글로 바꾸기 직전") }
+        write(pid, qid, text)
         incoming = Incoming(qid, text)
     }
 
