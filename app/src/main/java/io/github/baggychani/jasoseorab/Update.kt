@@ -98,7 +98,8 @@ class Update(private val context: Context, private val desk: Desk, private val s
                 // 설치하는 동안 앱이 꺼지므로 쓰던 글부터 모두 저장한다.
                 desk.saveNow()
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-                try { show(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                // 설치 화면을 따로 띄워야, 이 앱이 바뀌는 동안에도 남아 있다가 끝나고 '열기'를 보여 준다.
+                try { show(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 catch (e: ActivityNotFoundException) { throw UpdateTrouble(Why.Blocked, "", e) } catch (e: SecurityException) { throw UpdateTrouble(Why.Blocked, "", e) }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 trouble = e as? UpdateTrouble ?: UpdateTrouble(Why.Blocked, e.javaClass.simpleName, e)

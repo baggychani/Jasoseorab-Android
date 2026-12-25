@@ -48,8 +48,9 @@ fun ColumnScope.UpdatePage(update: Update) {
         Txt("새 버전이 나왔어요", hand(27.0), Modifier.semantics { heading() })
         Txt("자소서랍 ${release.version}", plain(15.0), color = Crayon.Soft)
     }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp), Arrangement.spacedBy(12.dp)) {
-        Items(release.news)
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp), Arrangement.spacedBy(12.dp)) { Items(release.news) }
+    // 바뀐 점이 길어도, 받는 모습과 이유는 버튼 바로 위에서 늘 보인다.
+    Column(Modifier.fillMaxWidth().padding(start = 26.dp, end = 26.dp, top = 10.dp), Arrangement.spacedBy(8.dp)) {
         val trouble = update.trouble
         if (done != null) Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(6.dp)) {
             Txt(if (done < release.size) "받는 중이에요  ${done * 100 / release.size}%" else "받은 파일을 확인하고 있어요", plain(15.0, weight = 700), color = Crayon.Blue)
@@ -64,7 +65,7 @@ fun ColumnScope.UpdatePage(update: Update) {
             Txt(what, plain(16.0, weight = 700), color = Crayon.Over)
             Txt(help, plain(15.0))
         } else if (update.ready != null) Txt("다 받았어요. ‘설치하기’를 누르면 설치 화면이 열려요.", plain(15.0, weight = 700), color = Crayon.Blue)
-        Txt("쓰던 글은 그대로 남아요. 처음 한 번은 핸드폰이 ‘이 출처 허용’을 물어봐요. 허용하고 ‘업데이트’를 누르면 돼요.", plain(14.5), color = Crayon.Soft)
+        else Txt("쓰던 글은 그대로 남아요. 처음 한 번은 ‘이 출처 허용’을 켜야 설치돼요.", plain(14.5), color = Crayon.Soft)
     }
     Acts {
         Btn("나중에") { pages.close() }

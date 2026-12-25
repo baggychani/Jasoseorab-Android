@@ -247,7 +247,7 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
             } else Box(margins.fillMaxSize()) {
                 val small = sheet.page.small
                 Column(
-                    (if (small) Modifier.align(BiasAlignment(0f, -.2f)).padding(vertical = 10.dp).width(352.dp).heightIn(max = if (sheet.page == Page.PickKind) 460.dp else 420.dp)
+                    (if (small) Modifier.align(BiasAlignment(0f, -.2f)).padding(vertical = 10.dp).width(352.dp).heightIn(max = 460.dp)
                     else Modifier.align(Alignment.TopCenter).padding(vertical = 6.dp).width(390.dp))
                         .fillMaxHeight()
                         .onPlaced { sheet.place = it.boundsInRoot() }
