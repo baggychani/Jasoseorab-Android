@@ -1,6 +1,6 @@
 'use strict';
 
-// 폰이 쓴 파일을 PC판의 실제 코드로 읽어 본다. 먼저 ./gradlew :core:test 를 돌려 core/build/pc-check 를 만든다.
+// 핸드폰이 쓴 파일을 PC판의 실제 코드로 읽어 본다. 먼저 ./gradlew :core:test 를 돌려 core/build/pc-check 를 만든다.
 //   node dev/pc-check.js <PC판 저장소 폴더>
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
