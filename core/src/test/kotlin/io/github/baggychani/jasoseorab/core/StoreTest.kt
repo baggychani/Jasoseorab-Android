@@ -141,7 +141,7 @@ class StoreTest {
         assertEquals(shelf, fresh())
     }
 
-    @Test fun `폰 백업으로 새 폰에 그대로 옮긴다`() {
+    @Test fun `핸드폰 백업으로 새 핸드폰에 그대로 옮긴다`() {
         val p = store.save(project()); now += 200_000; store.save(p.write("고친 글"))
         store.save(Material.new(now).edit("소재", "글", emptyList(), now))
         val file = folder.newFile().also { store.exportBackup(it.outputStream()) }
@@ -154,34 +154,34 @@ class StoreTest {
     @Test fun `서로 다른 문항을 고쳤으면 둘 다 살린다`() {
         val p = project()
         store.importBackup(zip(listOf(p)))
-        now += 1_000; store.save(p.write("폰에서 고친 글"))
+        now += 1_000; store.save(p.write("핸드폰에서 고친 글"))
         val result = store.importBackup(zip(listOf(p.write("PC에서 쓴 글", 1).edit(role = "제빵 2팀"))))
         assertEquals(1, result.updated)
         assertTrue(result.conflicts.isEmpty())
         val merged = fresh().projects.single()
-        assertEquals(listOf("폰에서 고친 글", "PC에서 쓴 글"), merged.questions.map { it.content })
+        assertEquals(listOf("핸드폰에서 고친 글", "PC에서 쓴 글"), merged.questions.map { it.content })
         assertEquals("제빵 2팀", merged.role)
     }
 
-    @Test fun `같은 문항을 둘 다 고쳤으면 폰의 글을 두고 PC의 글은 지난 글에 넣는다`() {
+    @Test fun `같은 문항을 둘 다 고쳤으면 핸드폰의 글을 두고 PC의 글은 지난 글에 넣는다`() {
         val p = project()
         store.importBackup(zip(listOf(p)))
-        now += 1_000; store.save(p.write("폰에서 고친 글"))
+        now += 1_000; store.save(p.write("핸드폰에서 고친 글"))
         val result = store.importBackup(zip(listOf(p.write("PC에서 고친 글"))))
         assertEquals(listOf(Conflict("구름빵집", "동기")), result.conflicts)
-        assertEquals("폰에서 고친 글", fresh().projects.single().questions[0].content)
+        assertEquals("핸드폰에서 고친 글", fresh().projects.single().questions[0].content)
         assertTrue("PC에서 고친 글" in texts(p))
         // 같은 백업을 다시 가져와도 또 묻지 않는다.
         assertTrue(store.importBackup(zip(listOf(p.write("PC에서 고친 글")))).conflicts.isEmpty())
-        assertEquals("폰에서 고친 글", fresh().projects.single().questions[0].content)
+        assertEquals("핸드폰에서 고친 글", fresh().projects.single().questions[0].content)
     }
 
     @Test fun `한쪽에서 지운 것은 다른 쪽에서 고치지 않은 때만 지운다`() {
         val a = project("에이"); val b = project("비"); val c = project("씨")
         store.importBackup(zip(listOf(a, b, c)))
         now += 1_000
-        store.save(b.write("폰에서 고친 비")); store.deleteProject(c.id)
-        val mine = store.save(project("폰에서만 쓴 글"))
+        store.save(b.write("핸드폰에서 고친 비")); store.deleteProject(c.id)
+        val mine = store.save(project("핸드폰에서만 쓴 글"))
         val result = store.importBackup(zip(listOf(c)))
         assertEquals(1, result.removed)
         val shelf = fresh()
@@ -192,11 +192,11 @@ class StoreTest {
     @Test fun `소재를 둘 다 고쳤으면 두 장으로 남긴다`() {
         val m = Material.new(1).edit("바다", "처음", listOf("끈기"), 1)
         store.importBackup(zip(materials = listOf(m)))
-        store.save(m.edit("바다", "폰 글", listOf("끈기"), 2))
+        store.save(m.edit("바다", "핸드폰 글", listOf("끈기"), 2))
         val result = store.importBackup(zip(materials = listOf(m.edit("바다", "PC 글", listOf("끈기", "여름"), 3))))
         assertEquals(1, result.conflicts.size)
         val all = fresh().materials
-        assertEquals(setOf("폰 글", "PC 글"), all.map { it.notes }.toSet())
+        assertEquals(setOf("핸드폰 글", "PC 글"), all.map { it.notes }.toSet())
         assertEquals(2, all.map { it.id }.toSet().size)
         assertEquals(listOf("끈기", "여름"), all.first { it.id == m.id }.tags)
     }

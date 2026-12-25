@@ -1,6 +1,6 @@
 'use strict';
 
-// PC판의 실제 코드를 시험 폴더에서 켜 두고, 폰 시험(PcLoopTest)이 시키는 일을 한다. 한 줄에 하나씩 JSON으로 묻고 답한다.
+// PC판의 실제 코드를 시험 폴더에서 켜 두고, 핸드폰 시험(PcLoopTest)이 시키는 일을 한다. 한 줄에 하나씩 JSON으로 묻고 답한다.
 //   ./gradlew :core:test --tests '*PcLoopTest*' -Pjasoseorab.pc=<PC판 저장소 폴더>
 const fs = require('node:fs/promises');
 const path = require('node:path');

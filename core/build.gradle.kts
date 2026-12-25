@@ -1,4 +1,4 @@
-// 글을 저장하고 합치는 규칙. 안드로이드와 상관없는 순수 코틀린이라 폰 없이도 바로 시험할 수 있다.
+// 글을 저장하고 합치는 규칙. 안드로이드와 상관없는 순수 코틀린이라 핸드폰 없이도 바로 시험할 수 있다.
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {

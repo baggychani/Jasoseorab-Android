@@ -97,7 +97,7 @@ fun Room(desk: Desk, art: Art, link: PcLink) {
         val outside = LocalDensity.current
         val rem = min(constraints.maxWidth.toFloat(), 440 * outside.density) / 39
         val frame = Frame(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), rem, WindowInsets.statusBars.getTop(outside).toFloat(), WindowInsets.navigationBars.getBottom(outside).toFloat())
-        // 여기부터 10.dp는 시안의 1rem이다. 글씨는 폰의 글자 크기 설정을 따르되, 종이를 벗어나지 않을 만큼만 키운다.
+        // 여기부터 10.dp는 시안의 1rem이다. 글씨는 핸드폰의 글자 크기 설정을 따르되, 종이를 벗어나지 않을 만큼만 키운다.
         CompositionLocalProvider(
             LocalDensity provides Density(rem / 10, outside.fontScale.coerceIn(.9f, 1.3f)),
             LocalArt provides art,

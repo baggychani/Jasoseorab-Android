@@ -11,7 +11,7 @@ import java.io.File
 import java.time.ZoneOffset
 import kotlin.random.Random
 
-/** 폰의 실제 코드와 PC판의 실제 코드를 폴더 하나로 이어 본다. PC판 폴더를 알려 줄 때만 돈다. 글은 모두 지어낸 것이다. */
+/** 핸드폰의 실제 코드와 PC판의 실제 코드를 폴더 하나로 이어 본다. PC판 폴더를 알려 줄 때만 돈다. 글은 모두 지어낸 것이다. */
 class PcLoopTest {
     @get:Rule val folder = TemporaryFolder()
     private var now = System.currentTimeMillis()
@@ -71,26 +71,26 @@ class PcLoopTest {
                     now += r.nextLong(1, 400_000)
                     val i = r.nextInt(2); val qid = p.questions[i].id
                     when (r.nextInt(13)) {
-                        0, 1 -> { val t = "폰 ${n++}"; written += t; mine().let { store.save(it.replace(it.questions[i].write(t, now))) }; send() }
+                        0, 1 -> { val t = "핸드폰 ${n++}"; written += t; mine().let { store.save(it.replace(it.questions[i].write(t, now))) }; send() }
                         2, 3 -> { val t = "PC ${n++}"; written += t; pc.ask("do" to "write", "pid" to p.id, "qid" to qid, "text" to t) }
-                        4 -> store.load().materials.single { it.id == m.id }.let { store.save(it.edit(it.title, "폰 메모 ${n++}", it.tags + "빵$n", now)) }
+                        4 -> store.load().materials.single { it.id == m.id }.let { store.save(it.edit(it.title, "핸드폰 메모 ${n++}", it.tags + "빵$n", now)) }
                         5 -> pc.ask("do" to "material", "id" to m.id, "notes" to "PC 메모 ${n++}")
                         6 -> { deliver(late.shuffled(r).take(r.nextInt(late.size + 1))); pc.ask("do" to "take") }
                         7 -> {
                             rise(.4)
                             val before = mine().questions.map { it.content }
                             receive()
-                            if (cloud) for ((a, b) in before.zip(mine().questions.map { it.content })) if (a != b && a.startsWith("폰") && b.startsWith("폰")) backward++
+                            if (cloud) for ((a, b) in before.zip(mine().questions.map { it.content })) if (a != b && a.startsWith("핸드폰") && b.startsWith("핸드폰")) backward++
                         }
                         9 -> { store.save(mine().edit(role = "핸드폰 직무 ${n++}")); send() }
                         10 -> pc.ask("do" to "role", "pid" to p.id, "text" to "PC 직무 ${n++}")
                         11 -> { // 핸드폰에서 새로 쓴 지원서
-                            val t = "폰 ${n++}"; written += t
+                            val t = "핸드폰 ${n++}"; written += t
                             val new = Project.new("새 지원서 $n", "", "", limit, listOf(Question.new("문항", limit).write(t, now)))
                             store.save(new); made += new.id; send()
                         }
                         12 -> made.randomOrNull(r)?.let { id -> // 새로 쓴 지원서를 이어서 고친다
-                            val t = "폰 ${n++}"; written += t
+                            val t = "핸드폰 ${n++}"; written += t
                             val x = store.load().projects.single { it.id == id }
                             store.save(x.replace(x.questions[0].write(t, now))); send()
                         }
@@ -109,7 +109,7 @@ class PcLoopTest {
                 assertTrue("seed $seed", store.writeNotes().isEmpty())
                 // PC판의 화면은 저장 전에 지난 글을 남기지만 이 시험은 저장만 하므로, PC에서 곧바로 고쳐 쓴 PC의 글은 따지지 않는다.
                 val kept = ours.values.flatMap { x -> x.questions.flatMap { q -> pc.history(x.id, q.id) + store.history(x.id, q.id).map { it.content } + q.content } }
-                assertEquals("seed $seed", emptyList<String>(), written.filter { it.startsWith("폰") }.filterNot(kept::contains))
+                assertEquals("seed $seed", emptyList<String>(), written.filter { it.startsWith("핸드폰") }.filterNot(kept::contains))
                 skies.forEach(FakeDrive::close)
             }
         }

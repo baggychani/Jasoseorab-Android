@@ -8,7 +8,7 @@ import java.io.File
 import java.io.IOException
 import java.util.zip.ZipFile
 
-// PC의 글과 폰의 글을 합친다. '지난번에 가져온 PC의 글'(base)과 비교해 어느 쪽이 고쳤는지 알아낸다.
+// PC의 글과 핸드폰의 글을 합친다. '지난번에 가져온 PC의 글'(base)과 비교해 어느 쪽이 고쳤는지 알아낸다.
 
 data class Conflict(val name: String, val question: String)
 data class ImportResult(var added: Int = 0, var updated: Int = 0, var removed: Int = 0, var conflicts: List<Conflict> = emptyList())
@@ -22,7 +22,7 @@ class PcCopy internal constructor(
     internal val history: Map<String, Map<String, List<String>>>,
     /** PC판이 이미 처리한 쪽지 번호와 결과 */
     internal val handled: Map<String, Handled> = emptyMap(),
-    /** 폰에서 만든 백업이면 그 안의 연동 기록. PC의 글로 여기지 않는다. */
+    /** 핸드폰에서 만든 백업이면 그 안의 연동 기록. PC의 글로 여기지 않는다. */
     internal val phone: Map<String, ByteArray>? = null,
     /**
      * PC의 휴지통에 있는 지원서. 드라이브에서는 파일을 바꿔 끼우는 사이에 목록에서 잠깐 빠질 수 있으므로,
@@ -102,8 +102,8 @@ private val FOLLOWS = mapOf("content" to listOf("comments")) +
 private class Fields(val json: JsonObject, val told: JsonObject, val clashed: Set<String>)
 
 /**
- * 칸마다 고친 쪽을 고른다. 둘 다 고쳤으면 폰(mine)을 남기고 그 칸을 알려 준다.
- * told는 PC가 알고 있는 폰의 모습이다. PC의 것을 받아들인 칸만 새로 맞추므로, 폰의 글을 남긴 칸은
+ * 칸마다 고친 쪽을 고른다. 둘 다 고쳤으면 핸드폰(mine)을 남기고 그 칸을 알려 준다.
+ * told는 PC가 알고 있는 핸드폰의 모습이다. PC의 것을 받아들인 칸만 새로 맞추므로, 핸드폰의 글을 남긴 칸은
  * 고치기 전에 본 글이 쪽지의 base로 남아 PC판이 덮어쓰지 않고 견주어 볼 수 있다.
  * holds는 PC와 이어져 있을 때 PC가 아직 끝내지 않은 칸을 알려 준다. 고친 것은 모두 쪽지에 있으므로 그 칸만 핸드폰의 글을 둔다.
  */
@@ -152,7 +152,7 @@ internal fun mergeProject(base: JsonObject?, told: JsonObject?, mine: JsonObject
     val questions = order.mapNotNull { id ->
         val a = mineQ[id]; val b = theirsQ[id]; val o = baseQ[id]
         when {
-            a == null -> { known += b!!; b.takeIf { o == null || o.content() != b.content() } } // 폰에서 지운 문항
+            a == null -> { known += b!!; b.takeIf { o == null || o.content() != b.content() } } // 핸드폰에서 지운 문항
             b == null -> a.takeIf { o == null || (link?.holds(id) ?: (o.content() != a.content())) }?.also { (toldQ[id] ?: o)?.let(known::add) } // PC에서 지운 문항
             else -> {
                 val m = mergeFields(o, toldQ[id], a, b, setOf("updatedAt"), link?.let { l -> { key -> l.holds(id, key) } })

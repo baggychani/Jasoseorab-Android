@@ -14,7 +14,7 @@ import java.io.File
 import java.time.ZoneOffset
 import kotlin.random.Random
 
-/** 폰과 PC가 쪽지로 글을 주고받는 규칙. 글은 모두 지어낸 것이다. */
+/** 핸드폰과 PC가 쪽지로 글을 주고받는 규칙. 글은 모두 지어낸 것이다. */
 class NotesTest {
     @get:Rule val folder = TemporaryFolder()
     private var now = 1_800_000_000_000L
@@ -87,7 +87,7 @@ class NotesTest {
     private fun phone(id: String) = store.load().projects.find { it.id == id }
     private fun Project.text(i: Int = 0) = questions[i].content
     private fun write(id: String, text: String, i: Int = 0) { now += 1_000; phone(id)!!.let { store.save(it.replace(it.questions[i].write(text, now))) } }
-    /** 한 번 이어지기: 쪽지를 올리고, PC가 합치고, 폰이 PC의 글을 읽는다. */
+    /** 한 번 이어지기: 쪽지를 올리고, PC가 합치고, 핸드폰이 PC의 글을 읽는다. */
     private fun send(): List<Note> { now += 1_000; return store.writeNotes().also { store.markSent(it.mapTo(HashSet(), Note::id)); mail += it } }
     private val mail = mutableListOf<Note>()
     private fun sync() { send(); pc.receive(mail); store.receive(pc.copy()) }
@@ -98,30 +98,30 @@ class NotesTest {
         return p
     }
 
-    @Test fun `폰에서 고친 답변은 앞뒤 글을 담은 새 쪽지가 된다`() {
+    @Test fun `핸드폰에서 고친 답변은 앞뒤 글을 담은 새 쪽지가 된다`() {
         val p = joined("처음", "둘째")
         assertTrue(send().isEmpty())
-        write(p.id, "폰에서 고침")
+        write(p.id, "핸드폰에서 고침")
         val first = send().single()
         assertEquals("question.content", first.kind)
-        assertEquals(json("처음") to json("폰에서 고침"), first.base to first.next)
+        assertEquals(json("처음") to json("핸드폰에서 고침"), first.base to first.next)
         assertEquals(listOf("Jasoseorab", "folder-1", p.id, p.questions[0].id), listOf("app", "folderId", "projectId", "questionId").map(first.json::text))
         assertTrue(first.fileName.matches(Regex("note-\\d{13}-[0-9a-f]{24}\\.json")))
         assertTrue(send().isEmpty()) // 같은 글로 쪽지를 두 번 만들지 않는다.
         write(p.id, "또 고침")
         val second = send().single()
         assertEquals(first.id, second.json.text("after"))
-        assertEquals(json("폰에서 고침"), second.base)
+        assertEquals(json("핸드폰에서 고침"), second.base)
         pc.receive(mail)
         assertEquals("또 고침", pc.question(p.id, p.questions[0].id)!!.text("content"))
     }
 
-    @Test fun `PC가 아직 합치지 않은 동안에도 폰에는 고친 글이 보인다`() {
+    @Test fun `PC가 아직 합치지 않은 동안에도 핸드폰에는 고친 글이 보인다`() {
         val p = joined("처음", "둘째")
-        write(p.id, "폰에서 고침"); send()
+        write(p.id, "핸드폰에서 고침"); send()
         pc.write(p.id, p.questions[1].id, "PC에서 고친 둘째")
         store.receive(pc.copy())
-        assertEquals(listOf("폰에서 고침", "PC에서 고친 둘째"), phone(p.id)!!.questions.map { it.content })
+        assertEquals(listOf("핸드폰에서 고침", "PC에서 고친 둘째"), phone(p.id)!!.questions.map { it.content })
         sync()
         assertEquals(phone(p.id)!!.questions.map { it.content }, Project(pc.projects.getValue(p.id)).questions.map { it.content })
         assertTrue(send().isEmpty())
@@ -131,19 +131,19 @@ class NotesTest {
         for (phoneWins in listOf(true, false)) {
             val p = project("처음"); pc.projects[p.id] = p.json; store.connect("folder-1"); store.receive(pc.copy())
             val qid = p.questions[0].id
-            write(p.id, "폰의 글"); pc.write(p.id, qid, "PC의 글")
+            write(p.id, "핸드폰의 글"); pc.write(p.id, qid, "PC의 글")
             sync()
             assertEquals("PC의 글", pc.question(p.id, qid)!!.text("content"))
-            assertEquals("폰의 글", phone(p.id)!!.text())
+            assertEquals("핸드폰의 글", phone(p.id)!!.text())
             assertTrue("PC의 글" in store.history(p.id, qid).map { it.content })
             repeat(3) { sync() } // 고르기 전에는 몇 번을 이어도 그대로다.
             assertEquals("PC의 글", pc.question(p.id, qid)!!.text("content"))
-            assertEquals("폰의 글", phone(p.id)!!.text())
+            assertEquals("핸드폰의 글", phone(p.id)!!.text())
             pc.choose(phoneWins); sync()
-            val chosen = if (phoneWins) "폰의 글" else "PC의 글"
+            val chosen = if (phoneWins) "핸드폰의 글" else "PC의 글"
             assertEquals(chosen, pc.question(p.id, qid)!!.text("content"))
             assertEquals(chosen, phone(p.id)!!.text())
-            assertTrue("폰의 글" in store.history(p.id, qid).map { it.content } + phone(p.id)!!.text())
+            assertTrue("핸드폰의 글" in store.history(p.id, qid).map { it.content } + phone(p.id)!!.text())
             assertTrue(send().isEmpty())
         }
     }
@@ -159,7 +159,7 @@ class NotesTest {
 
     @Test fun `처리 결과가 늦게 와도 PC에서 그 뒤에 고친 글을 되돌리지 않는다`() {
         val p = joined("처음"); val qid = p.questions[0].id
-        write(p.id, "폰의 글"); send(); pc.receive(mail)
+        write(p.id, "핸드폰의 글"); send(); pc.receive(mail)
         pc.write(p.id, qid, "PC에서 더 고침")
         store.receive(PcCopy(LinkedHashMap(pc.projects), emptyList(), emptyList(), emptyMap()))
         assertTrue(send().isEmpty())
@@ -192,7 +192,7 @@ class NotesTest {
         assertTrue(send().isEmpty())
     }
 
-    @Test fun `문항을 더하면 보내고, 폰에서 지운 것은 보내지 않는다`() {
+    @Test fun `문항을 더하면 보내고, 핸드폰에서 지운 것은 보내지 않는다`() {
         val p = joined("처음", "둘째")
         val q = Question.new("새 문항", limit).write("셋째", now)
         store.save(phone(p.id)!!.let { it.withQuestions(it.questions.drop(1) + q) })
@@ -207,36 +207,36 @@ class NotesTest {
         assertEquals(null, phone(p.id))
     }
 
-    @Test fun `기다리는 쪽지가 있는 글은 PC에서 지워도 폰에서 치우지 않는다`() {
+    @Test fun `기다리는 쪽지가 있는 글은 PC에서 지워도 핸드폰에서 치우지 않는다`() {
         val a = joined("처음"); val b = project("남는 글"); pc.projects[b.id] = b.json; sync()
-        write(a.id, "폰에서 고침"); send()
+        write(a.id, "핸드폰에서 고침"); send()
         pc.projects.remove(a.id); sync()
-        assertEquals("폰에서 고침", phone(a.id)!!.text())
+        assertEquals("핸드폰에서 고침", phone(a.id)!!.text())
         pc.projects.remove(b.id); val c = project("새 글"); pc.projects[c.id] = c.json; sync()
         assertEquals("남는 글", (phone(b.id) ?: store.load().trash.map { Project(it.json) }.single { it.id == b.id }).text())
     }
 
-    @Test fun `PC에서 지운 글을 폰에서 고쳤으면, PC에서 지우기로 고른 뒤에만 폰에서도 치운다`() {
+    @Test fun `PC에서 지운 글을 핸드폰에서 고쳤으면, PC에서 지우기로 고른 뒤에만 핸드폰에서도 치운다`() {
         val p = joined("처음", "둘째"); val other = project("남는 글"); pc.projects[other.id] = other.json; sync()
         val q = p.questions[1].id
-        write(p.id, "폰에서 고친 둘째", 1)
+        write(p.id, "핸드폰에서 고친 둘째", 1)
         pc.projects[p.id] = pc.projects.getValue(p.id).let { it.with("questions" to it.objects("questions").filterNot { x -> x.text("id") == q }) }
         repeat(2) { sync() }
-        assertEquals(listOf("처음", "폰에서 고친 둘째"), phone(p.id)!!.questions.map { it.content })
+        assertEquals(listOf("처음", "핸드폰에서 고친 둘째"), phone(p.id)!!.questions.map { it.content })
         pc.choose(phone = false); sync()
         assertEquals(listOf("처음"), phone(p.id)!!.questions.map { it.content })
-        assertTrue("폰에서 고친 둘째" in store.history(p.id, q).map { it.content })
+        assertTrue("핸드폰에서 고친 둘째" in store.history(p.id, q).map { it.content })
 
-        write(p.id, "폰에서 고침"); pc.projects.remove(p.id)
+        write(p.id, "핸드폰에서 고침"); pc.projects.remove(p.id)
         repeat(2) { sync() }
-        assertEquals("폰에서 고침", phone(p.id)!!.text())
+        assertEquals("핸드폰에서 고침", phone(p.id)!!.text())
         pc.choose(phone = false); sync()
         assertEquals(null, phone(p.id))
-        assertEquals("폰에서 고침", store.load().trash.map { Project(it.json) }.single { it.id == p.id }.text())
+        assertEquals("핸드폰에서 고침", store.load().trash.map { Project(it.json) }.single { it.id == p.id }.text())
         assertTrue(send().isEmpty())
     }
 
-    @Test fun `빈 폴더나 다른 사람의 폴더를 읽어도 폰의 글을 치우지 않는다`() {
+    @Test fun `빈 폴더나 다른 사람의 폴더를 읽어도 핸드폰의 글을 치우지 않는다`() {
         val p = joined("처음")
         store.receive(PcCopy(emptyMap(), emptyList(), emptyList(), emptyMap()))
         val other = project("남의 글")
@@ -246,17 +246,17 @@ class NotesTest {
         assertTrue(send().isEmpty())
     }
 
-    @Test fun `폰 백업으로 새 폰에 옮기면 기다리던 쪽지도 이어진다`() {
-        val p = joined("처음"); write(p.id, "폰에서 고침"); val notes = send()
+    @Test fun `핸드폰 백업으로 새 핸드폰에 옮기면 기다리던 쪽지도 이어진다`() {
+        val p = joined("처음"); write(p.id, "핸드폰에서 고침"); val notes = send()
         val file = folder.newFile().also { store.exportBackup(it.outputStream()) }
         store = Store(File(folder.root, "new/data"), { now }, ZoneOffset.UTC)
         store.importBackup(file)
         assertTrue(send().isEmpty())
         assertEquals("folder-1", store.connection!!.folderId)
         pc.receive(notes); store.receive(pc.copy())
-        assertEquals("폰에서 고침", phone(p.id)!!.text())
-        write(p.id, "새 폰에서 또 고침")
-        assertEquals(json("폰에서 고침"), send().single().base)
+        assertEquals("핸드폰에서 고침", phone(p.id)!!.text())
+        write(p.id, "새 핸드폰에서 또 고침")
+        assertEquals(json("핸드폰에서 고침"), send().single().base)
     }
 
     @Test fun `어떤 순서로 고치고 이어도 쓴 글은 어딘가에 남는다`() {
@@ -274,7 +274,7 @@ class NotesTest {
                 now += r.nextLong(1, 400_000)
                 val i = r.nextInt(2); val qid = p.questions[i].id
                 when (r.nextInt(8)) {
-                    0, 1 -> { val t = "폰 ${n++}"; written += t; phone(p.id)!!.let { store.save(it.replace(it.questions[i].write(t, now))) } }
+                    0, 1 -> { val t = "핸드폰 ${n++}"; written += t; phone(p.id)!!.let { store.save(it.replace(it.questions[i].write(t, now))) } }
                     2 -> { val t = "PC ${n++}"; written += t; pc.write(p.id, qid, t) }
                     3 -> send()
                     4 -> { arrived = r.nextInt(arrived, mail.size + 1); pc.receive(mail.take(arrived).shuffled(r)) } // 늦게, 뒤섞여 온다.
@@ -289,9 +289,9 @@ class NotesTest {
             assertEquals("seed $seed", Project(pc.projects.getValue(p.id)).questions.map { it.content }, mine.questions.map { it.content })
             assertTrue("seed $seed", store.writeNotes().isEmpty())
             val kept = pc.past + mine.questions.map { it.content } + mine.questions.flatMap { q -> store.history(p.id, q.id).map { it.content } }
-            // 폰에서 3분 안에 이어 고친 글은 한 덩어리로 보므로, 폰에서 PC로 가거나 화면에서 밀려난 글만 따진다.
+            // 핸드폰에서 3분 안에 이어 고친 글은 한 덩어리로 보므로, 핸드폰에서 PC로 가거나 화면에서 밀려난 글만 따진다.
             val shown = mail.filter { it.kind == "question.content" }.map { (it.next as JsonPrimitive).content }
-            assertEquals("폰에서 쓰지 않은 글을 PC에 보내면 안 된다. seed $seed", emptyList<String>(), shown.filterNot { it.startsWith("폰") })
+            assertEquals("핸드폰에서 쓰지 않은 글을 PC에 보내면 안 된다. seed $seed", emptyList<String>(), shown.filterNot { it.startsWith("핸드폰") })
             assertEquals("seed $seed", emptyList<String>(), (written.filter { it.startsWith("PC") } + shown).filterNot(kept::contains))
         }
     }

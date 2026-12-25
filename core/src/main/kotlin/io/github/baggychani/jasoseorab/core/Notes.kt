@@ -7,10 +7,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.Locale
 
-// 폰에서 고친 글을 PC판에 전하는 쪽지. 폰은 PC의 파일을 고치지 않고, 고친 만큼만 새 쪽지로 남긴다.
+// 핸드폰에서 고친 글을 PC판에 전하는 쪽지. 핸드폰은 PC의 파일을 고치지 않고, 고친 만큼만 새 쪽지로 남긴다.
 // PC판이 쪽지를 읽어 원본에 합친다. 한 번 쓴 쪽지는 다시 고치지 않는다.
 
-/** 쪽지를 주고받는 PC 폴더와 이 폰의 번호 */
+/** 쪽지를 주고받는 PC 폴더와 이 핸드폰의 번호 */
 data class Connection(val folderId: String, val device: String)
 
 /**
@@ -71,7 +71,7 @@ private fun changedFields(type: String, told: JsonObject, mine: JsonObject): Pai
     return JsonObject(changed.associateWith(told::at)) to JsonObject(changed.associateWith(mine::at))
 }
 
-/** PC에 이미 알린 모습(told)에서 지금 모습(mine)까지 고친 내용. 폰에서 지운 것은 적지 않는다. */
+/** PC에 이미 알린 모습(told)에서 지금 모습(mine)까지 고친 내용. 핸드폰에서 지운 것은 적지 않는다. */
 internal fun changes(type: String, told: JsonObject?, mine: JsonObject): List<Change> {
     val id = mine.text("id")
     val ids = listOf((if (type == PROJECT) "projectId" else "itemId") to id)
@@ -90,7 +90,7 @@ internal fun changes(type: String, told: JsonObject?, mine: JsonObject): List<Ch
     return out
 }
 
-/** PC판이 이 쪽지를 처리했을 때 폰이 기준으로 삼을 모습. wants에 든 칸만 따라간다. */
+/** PC판이 이 쪽지를 처리했을 때 핸드폰이 기준으로 삼을 모습. wants에 든 칸만 따라간다. */
 internal fun JsonObject?.after(note: Note, wants: (String) -> Boolean = { true }): JsonObject? {
     val next = note.next
     val qid = note.json.text("questionId")

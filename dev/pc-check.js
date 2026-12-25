@@ -28,5 +28,5 @@ const JasoseoFile = require(path.join(pc, 'public/jasoseo-file.js'));
   assert.equal((await lists.readList('specs')).length, 1);
   const file = JasoseoFile.parse(await fs.readFile(path.join(from, 'export.jasoseo'), 'utf8'));
   assert.equal(file.project.questions.length, 2);
-  console.log('PC판이 폰의 파일을 모두 읽었어요.');
+  console.log('PC판이 핸드폰의 파일을 모두 읽었어요.');
 })().catch(e => { console.error(e); process.exitCode = 1; });

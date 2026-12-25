@@ -45,7 +45,7 @@ class Standing(val unsent: List<String> = emptyList(), val waiting: List<String>
 data class Snapshot(val id: String, val at: Long, val type: String, val label: String, val content: String)
 
 /**
- * 폰 안의 저장소. 폴더와 파일의 모양은 PC판의 data 폴더와 똑같다.
+ * 핸드폰 안의 저장소. 폴더와 파일의 모양은 PC판의 data 폴더와 똑같다.
  *
  * 글을 잃지 않기 위한 규칙
  * - 파일은 옆에 다 쓴 다음 한 번에 바꿔 낀다. 쓰다가 꺼져도 앞의 글이 남는다.
@@ -348,7 +348,7 @@ class Store(
         )
     }
 
-    /** 이 쪽지들은 올렸다. PC판이 처리했다고 알려 줄 때까지는 폰에도 그대로 둔다. */
+    /** 이 쪽지들은 올렸다. PC판이 처리했다고 알려 줄 때까지는 핸드폰에도 그대로 둔다. */
     fun markSent(ids: Set<String>) {
         for (file in notesDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()) {
             val link = Link.from(readJson(file) as? JsonObject ?: continue)
@@ -358,21 +358,21 @@ class Store(
     }
 
     /**
-     * PC판에서 만든 전체 백업(ZIP)을 폰의 글과 합친다. 폰에서 고친 글은 덮어쓰지 않는다.
-     * 양쪽에서 모두 고친 글은 폰의 글을 그대로 두고, PC의 글은 '지난 글'에 넣는다.
+     * PC판에서 만든 전체 백업(ZIP)을 핸드폰의 글과 합친다. 핸드폰에서 고친 글은 덮어쓰지 않는다.
+     * 양쪽에서 모두 고친 글은 핸드폰의 글을 그대로 두고, PC의 글은 '지난 글'에 넣는다.
      */
     fun importBackup(zip: File): ImportResult {
         val copy = readBackup(zip)
         // 이어져 있으면 PC의 지금 글은 드라이브에 있다. 백업은 없는 글을 되살리는 데만 쓴다.
         val phone = copy.phone ?: return receive(copy, fromPc = connection == null)
-        // 폰의 백업. 빈 폰이면 연동 기록까지 되살리고, 아니면 없는 글만 더한다.
+        // 핸드폰의 백업. 빈 핸드폰이면 연동 기록까지 되살리고, 아니면 없는 글만 더한다.
         val fresh = load().let { it.projects.isEmpty() && it.materials.isEmpty() && it.specs.isEmpty() } && connection == null
         val result = receive(copy, fromPc = false)
         if (fresh) for ((name, bytes) in phone) writeAtomic(File(root, "../$name").canonicalFile, bytes)
         return result
     }
 
-    /** PC의 글을 받아 폰의 글과 합친다. 다 읽은 [PcCopy]만 받으므로 중간에 끊긴 글을 합치는 일은 없다. */
+    /** PC의 글을 받아 핸드폰의 글과 합친다. 다 읽은 [PcCopy]만 받으므로 중간에 끊긴 글을 합치는 일은 없다. */
     fun receive(pc: PcCopy): ImportResult = receive(pc, fromPc = true)
 
     private fun receive(copy: PcCopy, fromPc: Boolean): ImportResult {
@@ -386,7 +386,7 @@ class Store(
         val raw = baseIds.associateWith(::baseProject)
         val lists = listOf(MATERIALS to pc.materials, SPECS to pc.specs)
         val rawLists = lists.associate { (list, _) -> list to if (fromPc) baseList(list) else emptyMap() }
-        // 겹치는 글이 하나도 없으면 다른 사람의 글이거나 비어 있는 폴더다. 그것을 보고 폰의 글을 치우지 않는다.
+        // 겹치는 글이 하나도 없으면 다른 사람의 글이거나 비어 있는 폴더다. 그것을 보고 핸드폰의 글을 치우지 않는다.
         val pcIds = pc.projects.keys + pc.materials.orEmpty().map { it.text("id") } + pc.specs.orEmpty().map { it.text("id") }
         val mayRemove = (raw.keys + rawLists.values.flatMap { it.keys }).any(pcIds::contains)
 
@@ -401,7 +401,7 @@ class Store(
             val (base, left) = link.settle(raw[id], handled(link, theirs))
             mergeHistory(id, pc.history[id].orEmpty())
             if (mine == null) {
-                // 폰에서 지운 지원서는 PC에서 그 뒤로 고친 경우에만 다시 꺼낸다.
+                // 핸드폰에서 지운 지원서는 PC에서 그 뒤로 고친 경우에만 다시 꺼낸다.
                 if (id in trashed && base != null && base.projectContent() == theirs.projectContent()) continue
                 writeJson(projectFile(id), theirs)
                 backup("project-$id.json", theirs)
@@ -410,7 +410,7 @@ class Store(
                 continue
             }
             val merged = mergeProject(base, link.told, mine.json, theirs, left.takeIf { connected })
-            // 폰이 전에 보낸 글이 PC에 반영된 것이면 겹친 것이 아니다.
+            // 핸드폰이 전에 보낸 글이 PC에 반영된 것이면 겹친 것이 아니다.
             val conflicts = merged.conflicts.filterNot { q -> link.notes.any { it.kind == "question.content" && it.json.text("questionId") == q.id && it.next == json(q.content) } }
             if (conflicts.isNotEmpty()) {
                 archive(Project(theirs), "conflict-server", "가져오기 충돌 · ${there}에 있던 글")
@@ -418,14 +418,14 @@ class Store(
                 result.conflicts += conflicts.map { Conflict(Project(merged.json).name, it.title) }
             }
             if (merged.json.content() != mine.json.content()) {
-                // PC의 글로 바뀌는 답변은 폰의 글을 지난 글로 남기고 바꾼다.
+                // PC의 글로 바뀌는 답변은 핸드폰의 글을 지난 글로 남기고 바꾼다.
                 if (link.chosen()) archive(mine, "conflict-mine", "연동 충돌 · 핸드폰에 있던 글")
                 for (q in mine.questions) if (Project(merged.json).question(q.id)?.content != q.content) keep(id, q.id, q.content, "guard", "PC 글로 바뀌기 직전 핸드폰의 글")
                 save(Project(merged.json)); result.updated++
             }
             if (fromPc) saveLink(PROJECT, id, left.copy(told = merged.told), theirs)
         }
-        // PC에서 지웠고 폰에서 손대지 않은 지원서는 폰에서도 휴지통으로 옮긴다.
+        // PC에서 지웠고 핸드폰에서 손대지 않은 지원서는 핸드폰에서도 휴지통으로 옮긴다.
         if (mayRemove) for (file in projectFiles()) {
             val id = file.nameWithoutExtension
             val seen = raw[id] ?: continue
@@ -455,12 +455,12 @@ class Store(
                 links += Triple(id, left.copy(told = m.told), b)
                 if (m.json.content() != a.content()) {
                     result.updated++
-                    // 지난 글이 없는 소재와 스펙은, PC가 고른 글로 바뀔 때 폰의 글을 휴지통에 한 장 남긴다.
+                    // 지난 글이 없는 소재와 스펙은, PC가 고른 글로 바뀔 때 핸드폰의 글을 휴지통에 한 장 남긴다.
                     if (link.chosen()) appendLine(File(trashDir, list.trash), obj("t" to clock(), list.item to list.copy(a, "핸드폰에서 고친 것", clock())).stringify())
                 }
                 if (!m.clashed) return@flatMap listOf(m.json)
                 result.conflicts += Conflict(list.nameOf(a), "")
-                // 이어져 있으면 PC의 글은 PC에 그대로 있고, 폰의 글은 쪽지로 간다. 백업 파일이면 PC의 글을 한 장 더 둔다.
+                // 이어져 있으면 PC의 글은 PC에 그대로 있고, 핸드폰의 글은 쪽지로 간다. 백업 파일이면 PC의 글을 한 장 더 둔다.
                 if (connected) listOf(m.json) else listOf(m.json, list.copy(b, "${there}에 있던 것", clock()))
             }
             val theirIds = theirs.mapTo(HashSet()) { it.text("id") }
@@ -477,7 +477,7 @@ class Store(
         if (!fromPc) return result
 
         // 다 합친 뒤에야 기준을 바꾼다. 중간에 꺼지면 다음에 처음부터 다시 합친다.
-        // PC에서 고르기를 기다리는 글은 PC에서 지워졌어도 기준을 남긴다. 고른 뒤에 폰에서도 정리할 수 있다.
+        // PC에서 고르기를 기다리는 글은 PC에서 지워졌어도 기준을 남긴다. 고른 뒤에 핸드폰에서도 정리할 수 있다.
         fun waiting(type: String, id: String) = isSafeId(id) && link(type, id)?.notes.orEmpty().isNotEmpty()
         for ((id, json) in pc.projects) {
             val asked = link(PROJECT, id)?.notes.orEmpty().mapTo(HashSet()) { it.json.text("questionId") }
@@ -495,7 +495,7 @@ class Store(
         return result
     }
 
-    /** 폰의 글 전부를 PC판 전체 백업과 같은 모양의 ZIP으로 묶는다. 연동 기록은 phone 폴더에 따로 넣는다. */
+    /** 핸드폰의 글 전부를 PC판 전체 백업과 같은 모양의 ZIP으로 묶는다. 연동 기록은 phone 폴더에 따로 넣는다. */
     fun exportBackup(out: OutputStream) = ZipOutputStream(out).use { zip ->
         fun put(name: String, write: (OutputStream) -> Unit) { zip.putNextEntry(ZipEntry(name)); write(zip); zip.closeEntry() }
         fun files(dir: File) = dir.walk().filter { it.isFile && !it.name.endsWith(".tmp") }.sortedBy { it.path }
