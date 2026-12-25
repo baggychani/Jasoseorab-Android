@@ -95,17 +95,17 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin" image='system-images;android-34;default;x86_64'
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          (set +o pipefail; yes | "$tools/sdkmanager" --install emulator platform-tools "$image" >/dev/null)
+          export PATH="$ANDROID_HOME/platform-tools:$PATH" ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          (set +o pipefail; yes 2>/dev/null | "$tools/sdkmanager" --install emulator platform-tools "$image" >/dev/null)
           echo no | "$tools/avdmanager" create avd --name check --package "$image" >/dev/null
           "$ANDROID_HOME/emulator/emulator" -avd check -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 600 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          timeout 300 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
           sleep 10
           dev/install-check.sh "$old" out/*.apk || { adb exec-out screencap -p > out/screen.png; exit 1; }
       - if: failure() || steps.look.outputs.go == 'publish'
         uses: actions/upload-artifact@v7
         with:
-          name: 새 버전
+          name: ${{ steps.look.outputs.go == 'publish' && '새 버전' || '연습에서 멈춘 화면' }}
           path: out
           if-no-files-found: ignore
 
