@@ -44,8 +44,8 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
     var standing by mutableStateOf(Standing()); private set
     /** 핸드폰의 글을 받을 줄 아는 PC판이 이 폴더를 쓰고 있다. */
     var pcListens by mutableStateOf(false); private set
-    /** 고치는 종이가 펼쳐져 있는지. 화면이 알려 준다. */
-    var editing: () -> Boolean = { false }
+    /** 고치는 종이가 펼쳐져 있는지. 화면이 알려 준다. 화면이 알려 주기 전에는 펼쳐져 있다고 본다. 쓰던 종이를 되펼치는 사이에 그 밑의 글이 바뀌면 안 된다. */
+    var editing: () -> Boolean = { true }
     internal var host: String? = null
 
     private val prefs = context.getSharedPreferences("link", Context.MODE_PRIVATE)

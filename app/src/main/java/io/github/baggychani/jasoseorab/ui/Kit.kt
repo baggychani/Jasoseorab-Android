@@ -53,7 +53,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.baggychani.jasoseorab.R
 
-private class Place { var at: LayoutCoordinates? = null }
+/** 화면에서 지금 놓인 자리 */
+class Place {
+    var at: LayoutCoordinates? = null
+    val rect get() = at?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+}
+fun Modifier.place(place: Place) = onPlaced { place.at = it }
 
 /** 누르면 종이가 살짝 내려앉는다. 누른 자리(Rect)에서 종이가 뽑혀 나온다. */
 @Composable
@@ -62,10 +67,10 @@ fun Modifier.press(enabled: Boolean = true, label: String? = null, onClick: (Rec
     val pressed by touch.collectIsPressedAsState()
     val focused by touch.collectIsFocusedAsState()
     val place = remember { Place() }
-    return onPlaced { place.at = it }
+    return place(place)
         .graphicsLayer { translationY = if (pressed) 2.dp.toPx() else 0f }
         .focusRing(focused)
-        .clickable(touch, null, enabled, label, Role.Button) { onClick(place.at?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero) }
+        .clickable(touch, null, enabled, label, Role.Button) { onClick(place.rect) }
 }
 
 private fun Modifier.focusRing(on: Boolean) = if (!on) this else drawBehind {

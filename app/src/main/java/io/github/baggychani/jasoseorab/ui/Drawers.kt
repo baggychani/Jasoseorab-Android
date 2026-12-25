@@ -129,16 +129,9 @@ fun AppsDrawer(desk: Desk, link: PcLink, c: Cabinet, open: Boolean) {
 }
 
 // ---------- 소재 창고 ----------
-class NotePaper(@DrawableRes val card: Int, @DrawableRes val sheet: Int, val dark: Boolean)
-private val NOTE_PAPERS = listOf(
-    NotePaper(R.drawable.note_yellow, R.drawable.sheet_yellow, false),
-    NotePaper(R.drawable.note_cream, R.drawable.sheet_cream, false),
-    NotePaper(R.drawable.note_blue, R.drawable.sheet_blue, true),
-    NotePaper(R.drawable.note_cream, R.drawable.sheet_cream, false),
-)
-/** 메모지 색은 ID로 정해 늘 같다. */
-fun noteColor(id: String) = NOTE_PAPERS[(id.fold(7) { h, ch -> h * 31 + ch.code } ushr 4) % NOTE_PAPERS.size]
-private val TILT = floatArrayOf(-1.6f, 1.3f, .8f, -1.1f)
+/** 메모지는 대부분 크림색이고 넷 중 하나만 노랗다. ID로 정해 늘 같다. */
+fun noteCard(id: String) = if ((id.fold(7) { h, ch -> h * 31 + ch.code } ushr 4) % 4 == 0) R.drawable.note_yellow else R.drawable.note_cream
+private val TILT = floatArrayOf(-.7f, .6f, .4f, -.5f)
 
 @Composable
 fun NotesDrawer(desk: Desk, c: Cabinet, open: Boolean) {
@@ -160,12 +153,9 @@ fun NotesDrawer(desk: Desk, c: Cabinet, open: Boolean) {
 
 @Composable
 private fun NoteCard(m: Material, modifier: Modifier, inner: Modifier, open: Boolean, onClick: (Rect) -> Unit) {
-    val paper = noteColor(m.id)
-    CompositionLocalProvider(LocalInk provides if (paper.dark) Crayon.Cream else Crayon.Ink) {
-        Column(modifier.size(170.dp).press(open, onClick = onClick).art(paper.card).then(inner).padding(horizontal = 15.dp, vertical = 16.dp), Arrangement.spacedBy(5.dp)) {
-            Txt(m.name, hand(19.0), lines = 2)
-            Txt(m.preview.ifEmpty { m.tags.joinToString(" ") { "#$it" } }, plain(14.0, 1.5), lines = 4)
-        }
+    Column(modifier.size(170.dp).press(open, onClick = onClick).art(noteCard(m.id)).then(inner).padding(horizontal = 15.dp, vertical = 16.dp), Arrangement.spacedBy(5.dp)) {
+        Txt(m.name, hand(19.0), color = Crayon.Ink, lines = 2)
+        Txt(m.preview.ifEmpty { m.tags.joinToString(" ") { "#$it" } }, plain(14.0, 1.5), color = Crayon.Ink, lines = 4)
     }
 }
 

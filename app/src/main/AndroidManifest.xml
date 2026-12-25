@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 구글 드라이브로 PC와 글을 맞추는 데만 쓴다. 다른 곳에는 접속하지 않는다. -->
+    <!-- 구글 드라이브로 PC와 글을 맞추고, GitHub에서 새 버전을 받는 데만 쓴다. 다른 곳에는 접속하지 않는다. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 인터넷이 닿을 때 이어서 올리려고 연결 상태만 본다. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 받아 둔 새 버전의 설치 화면을 연다. 설치는 사용자가 눌러야 된다. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".JasoseorabApp"

@@ -52,6 +52,22 @@ class StoreTest {
         assertEquals("guard", store.history(p.id, p.questions[0].id).last().type)
     }
 
+    @Test fun `짧은 답변도 다 지우기 전의 글을 남긴다`() {
+        var p = store.save(project("구"))
+        now += 5_000; p = store.save(p.write("구름을 빵으로 굽고 싶습니다."))
+        now += 5_000; store.save(p.write(""))
+        assertTrue("구름을 빵으로 굽고 싶습니다." in texts(p))
+    }
+
+    @Test fun `핸드폰이 모르는 진행 상태와 분량 기준은 다른 칸을 고쳐도 그대로다`() {
+        val p = Project(project().json.with("status" to "interview", "defaultLimit" to obj("unit" to "pages", "max" to 3)))
+        val edited = p.edit(name = "구름빵집 본점")
+        assertEquals("구름빵집 본점", edited.name)
+        assertEquals(p.json["status"], edited.json["status"])
+        assertEquals(p.json["defaultLimit"], edited.json["defaultLimit"])
+        assertEquals("submitted", p.edit(status = ProjectStatus.Submitted).json.text("status"))
+    }
+
     @Test fun `글을 통째로 다른 글로 바꿔도 앞의 글을 남긴다`() {
         val before = "가나다라".repeat(30)
         val p = store.save(project("짧은 글")); now += 1_000

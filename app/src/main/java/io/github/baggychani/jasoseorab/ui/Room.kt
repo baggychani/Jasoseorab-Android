@@ -1,5 +1,6 @@
 package io.github.baggychani.jasoseorab.ui
 
+import android.content.Context
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -76,11 +77,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import io.github.baggychani.jasoseorab.Desk
 import io.github.baggychani.jasoseorab.PcLink
 import io.github.baggychani.jasoseorab.R
 import io.github.baggychani.jasoseorab.Toast
+import io.github.baggychani.jasoseorab.Update
 import io.github.baggychani.jasoseorab.core.Deadline
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.ProjectStatus
@@ -92,7 +95,7 @@ import kotlin.math.min
 
 /** 서랍장이 있는 방. 벽과 바닥, 서랍장, 뽑아 놓은 종이까지 화면 전부다. */
 @Composable
-fun Room(desk: Desk, art: Art, link: PcLink) {
+fun Room(desk: Desk, art: Art, link: PcLink, update: Update) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val outside = LocalDensity.current
         val rem = min(constraints.maxWidth.toFloat(), 440 * outside.density) / 39
@@ -106,7 +109,7 @@ fun Room(desk: Desk, art: Art, link: PcLink) {
             if (desk.failed) Failed(desk)
             else {
                 val shown by animateFloatAsState(if (art.ready && desk.ready) 1f else 0f, tween(250), label = "방")
-                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, frame) }
+                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, update, frame) }
             }
         }
     }
@@ -126,7 +129,7 @@ private fun BoxScope.Failed(desk: Desk) {
 private fun onWall() = if (isSystemInDarkTheme()) Crayon.Night else Crayon.Ink
 
 @Composable
-private fun Inside(desk: Desk, link: PcLink, frame: Frame) {
+private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
@@ -141,31 +144,37 @@ private fun Inside(desk: Desk, link: PcLink, frame: Frame) {
     cabinet.onBump = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
     BackHandler(cabinet.open || pages.top != null) { if (desk.receiving) return@BackHandler; if (pages.top != null) pages.close() else cabinet.go(cabinet.active, false) }
-    BarColors(light = !isSystemInDarkTheme() && !cabinet.open && pages.top == null)
+    // 쓰는 종이는 밤에도 밝은 종이라, 시계와 배터리는 짙게 보인다.
+    BarColors(light = pages.top?.page?.edits == true || !isSystemInDarkTheme() && !cabinet.open && pages.top == null)
     // 종이에 쓰는 동안에는 PC의 글을 넣지 않고, 다 덮으면 맞춘다.
     SideEffect { link.editing = { pages.stack.any { it.page.edits } } }
     val editing = pages.stack.any { it.page.edits }
     var edited by remember { mutableStateOf(false) }
     LaunchedEffect(editing) { if (editing) edited = true else if (edited) { edited = false; link.nudge() } }
-    // 처음 열면 PC와 잇는 종이부터 보여 준다.
-    LaunchedEffect(Unit) { if (!link.greeted && !link.linked) { delay(500); if (pages.stack.isEmpty()) pages.open(Page.Drive) } }
-    // 첫 칸이 한 번 달싹여 당길 수 있다고 알려 준다.
-    LaunchedEffect(Unit) { delay(900); if (!calm && cabinet.p == 0f && !cabinet.open && pages.stack.isEmpty()) cabinet.go(Drawer.Apps, false, 1.5f) }
+    // 쓰던 종이가 되펼쳐져 있는지 알고 난 다음에 첫 글을 받는다.
+    LaunchedEffect(link.linked) { if (link.linked) link.sync() }
+    // 처음 열면 PC와 잇는 종이부터 보여 준다. 새 버전 소식은 서랍장 앞에 있을 때만 펼치고, 쓰는 중에는 끼어들지 않는다.
+    LaunchedEffect(Unit) { if (!link.greeted && !link.linked) { delay(500); if (pages.stack.isEmpty()) pages.open(Page.Drive) } else if (update.news.isNotEmpty()) { delay(500); if (pages.stack.isEmpty() && !cabinet.open) pages.open(Page.News) } }
+    LaunchedEffect(update.knocks) { if (update.knocks > 0 && (link.greeted || link.linked)) { delay(700); if (pages.stack.isEmpty() && !cabinet.open && update.news.isEmpty()) pages.open(Page.Update) } }
+    // 서랍을 한 번도 열어 보지 않았으면, 첫 칸이 한 번 달싹여 당길 수 있다고 알려 준다.
+    val hints = remember { context.getSharedPreferences("room", Context.MODE_PRIVATE) }
+    LaunchedEffect(Unit) { delay(900); if (!calm && !hints.getBoolean("opened", false) && cabinet.p == 0f && !cabinet.open && pages.stack.isEmpty()) cabinet.go(Drawer.Apps, false, 1.5f) }
+    LaunchedEffect(cabinet.open) { if (cabinet.open) hints.edit { putBoolean("opened", true) } }
 
     CompositionLocalProvider(LocalPages provides pages) {
         val busy = pages.stack.any { !it.leaving }
         Box(Modifier.fillMaxSize()) {
-            Box(if (busy) Modifier.clearAndSetSemantics { } else Modifier) {
+            Box(Modifier.fillMaxSize().graphicsLayer { behind(pages.stack, frame.w, frame.h) }.then(if (busy) Modifier.clearAndSetSemantics { } else Modifier)) {
                 // 서랍장 위의 쪽지는 크기가 정해져 있어 글씨를 조금만 키운다.
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.1f))) { Stage(desk, link, cabinet, pages) }
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.1f))) { Stage(desk, link, update, cabinet, pages) }
                 for (d in Drawer.entries) DrawerBox(d, desk, link, cabinet, Modifier.zIndex(if (d == cabinet.active) 5f else 1f))
                 Head(desk, cabinet, Modifier.zIndex(6f))
             }
             val dim by animateFloatAsState(if (busy) .6f else 0f, tween(250), label = "어둡게")
             if (busy || dim > 0) Box(Modifier.fillMaxSize().drawBehind { drawRect(Crayon.Scrim, alpha = dim) }
                 .then(if (busy) Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); pages.close() } } else Modifier))
-            PageStack(pages, frame.h) { PageContent(it, desk, link) }
+            PageStack(pages, frame.w, frame.h) { PageContent(it, desk, link, update) }
             Ball(pages, frame)
             Notice(desk, frame)
             if (desk.receiving) Box(Modifier.fillMaxSize().pointerInput(Unit) { })
@@ -187,7 +196,7 @@ private fun DrawScope.tile(image: ImageBitmap, top: Float, width: Float, height:
 }
 
 @Composable
-private fun Stage(desk: Desk, link: PcLink, c: Cabinet, pages: Pages) {
+private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: Pages) {
     val f = c.frame
     val art = LocalArt.current
     val night = isSystemInDarkTheme()
@@ -218,6 +227,7 @@ private fun Stage(desk: Desk, link: PcLink, c: Cabinet, pages: Pages) {
                 Pic(if (junk > 0) R.drawable.bin else R.drawable.bin_empty, Modifier.size(90.dp))
             }
             Txt(if (junk > 0) "휴지통 $junk" else "휴지통", hand(16.0, 1.0), Modifier.offset(236.dp, 675.dp).clearAndSetSemantics { }, color = onWall(), lines = 1)
+            if (update.found != null) Box(Modifier.offset(16.dp, 655.dp).graphicsLayer { alpha = c.wallShown }.press(idle, "새 버전 보기") { pages.open(Page.Update, it) }.padding(4.dp)) { Tag("새 버전", art = R.drawable.tag_yellow, width = 92.dp, height = 36.dp) }
         }
     }
 }

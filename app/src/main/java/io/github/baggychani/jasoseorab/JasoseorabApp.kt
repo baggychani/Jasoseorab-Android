@@ -15,13 +15,15 @@ class JasoseorabApp : Application() {
     lateinit var desk: Desk private set
     lateinit var art: Art private set
     lateinit var link: PcLink private set
+    lateinit var update: Update private set
 
     override fun onCreate() {
         super.onCreate()
         desk = Desk(Store(File(filesDir, "data"), private = Samples::owns), scope)
         art = Art(resources)
         link = PcLink(this, desk, scope)
-        scope.launch { desk.open(); link.open(); if (link.linked) link.sync() }
+        update = Update(this, desk, scope).also { it.open() }
+        scope.launch { desk.open(); link.open() }
         scope.launch { art.load() }
     }
 }

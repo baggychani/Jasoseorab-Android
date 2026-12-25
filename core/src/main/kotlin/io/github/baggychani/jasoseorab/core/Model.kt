@@ -58,7 +58,9 @@ value class Question(val json: JsonObject) {
 @JvmInline
 value class Project(val json: JsonObject) {
     val id get() = json.text("id")
-    val name get() = json.text("name").ifBlank { "이름 없는 지원서" }
+    /** 적어 둔 그대로의 이름. 비어 있을 수 있다. */
+    val title get() = json.text("name")
+    val name get() = title.ifBlank { "이름 없는 지원서" }
     val role get() = json.text("role")
     val url get() = json.text("url")
     val deadline get() = json.text("deadline")
@@ -71,8 +73,10 @@ value class Project(val json: JsonObject) {
     fun question(id: String) = questions.find { it.id == id }
     fun withQuestions(list: List<Question>) = Project(json.with("questions" to list.map { it.json }))
     fun replace(q: Question) = withQuestions(questions.map { if (it.id == q.id) q else it })
-    fun edit(name: String = this.name, role: String = this.role, deadline: String = this.deadline, status: ProjectStatus = this.status, limit: Limit = defaultLimit, url: String = this.url) =
-        Project(json.with("name" to name, "role" to role, "deadline" to deadline, "status" to status.key, "defaultLimit" to limit.toJson(), "url" to url))
+    fun edit(name: String = this.title, role: String = this.role, deadline: String = this.deadline, status: ProjectStatus = this.status, limit: Limit = defaultLimit, url: String = this.url) =
+        // PC판에만 있는 상태나 기준은 핸드폰에서 다른 칸을 고쳐도 바꾸지 않는다.
+        Project(json.with("name" to name, "role" to role, "deadline" to deadline, "status" to (if (status == this.status) json["status"] else null).let { it ?: status.key },
+            "defaultLimit" to (if (limit == defaultLimit) json["defaultLimit"] else null).let { it ?: limit.toJson() }, "url" to url))
 
     companion object {
         fun new(name: String, role: String, deadline: String, limit: Limit, questions: List<Question>) = Project(obj(

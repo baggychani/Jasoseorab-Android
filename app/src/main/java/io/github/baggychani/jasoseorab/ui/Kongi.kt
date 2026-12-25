@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 
 private class Moves(val idle: AnimatedImageDrawable, val play: AnimatedImageDrawable? = null)
 
-/** 연필을 든 콩이. 평소에는 가만히 숨 쉬고, 누르면 한 번 논다. 가려져 있을 때는 쉰다. */
+/** 연필을 든 콩이. 화면에 나타나면 한두 번 숨 쉬고 가만히 있다가, 누르면 한 번 논다. 글을 쓰는 앱이라 계속 움직이지는 않는다. */
 @Composable
 fun Kongi(modifier: Modifier, night: Boolean, awake: Boolean) {
     val resources = LocalResources.current
@@ -37,7 +37,7 @@ fun Kongi(modifier: Modifier, night: Boolean, awake: Boolean) {
         suspend fun read(id: Int) = withContext(Dispatchers.IO) {
             runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(resources, id)) as? AnimatedImageDrawable }.getOrNull()
         }
-        val idle = read(if (night) R.raw.kongi_idle_dark else R.raw.kongi_idle_light)?.apply { repeatCount = AnimatedImageDrawable.REPEAT_INFINITE } ?: return@produceState
+        val idle = read(if (night) R.raw.kongi_idle_dark else R.raw.kongi_idle_light)?.apply { repeatCount = 1 } ?: return@produceState
         value = Moves(idle)
         value = Moves(idle, read(if (night) R.raw.kongi_click_dark else R.raw.kongi_click_light)?.apply { repeatCount = 0 })
     }

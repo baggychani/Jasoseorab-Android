@@ -118,7 +118,7 @@ fun ColumnScope.DrivePage(desk: Desk, link: PcLink) {
             val s = link.standing
             if (s.choosing.isNotEmpty()) Told("PC에서 고를 글 ${s.choosing.size}개", "핸드폰과 PC에서 서로 다르게 고친 글이에요. PC 자소서랍을 열면 두 글을 나란히 보고 고를 수 있어요. 그때까지 둘 다 그대로 있어요.", s.choosing)
             if (s.unsent.isNotEmpty()) Told("아직 올리지 못한 글 ${s.unsent.size}개", "핸드폰에 저장돼 있고, 인터넷이 되면 올라가요.", s.unsent)
-            if (s.waiting.isNotEmpty()) Told("PC로 가는 글 ${s.waiting.size}개", if (link.pcListens) "드라이브에 올렸어요. PC에서 자소서랍을 열면 나타나요." else "드라이브에 올려 두었어요. 핸드폰 글을 받는 새 PC판을 열면 나타나요.", s.waiting)
+            if (s.waiting.isNotEmpty()) Told("PC로 가는 글 ${s.waiting.size}개", if (link.pcListens) "드라이브에 올렸어요. PC에서 자소서랍을 열면 나타나요." else "드라이브에 올려 두었어요. PC 자소서랍을 1.5.0 이상으로 업데이트하고 열면 나타나요.", s.waiting)
             var sure by remember { mutableStateOf(false) }
             Link(if (sure) "한 번 더 누르면 연결을 끊어요" else "연결 끊기", Modifier.align(Alignment.End), if (sure) Crayon.Over else Crayon.Soft, doing == null) { if (sure) { link.unlink(); sure = false } else sure = true }
         }

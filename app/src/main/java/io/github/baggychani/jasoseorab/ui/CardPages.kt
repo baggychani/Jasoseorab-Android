@@ -45,6 +45,7 @@ import io.github.baggychani.jasoseorab.Desk
 import io.github.baggychani.jasoseorab.PcLink
 import io.github.baggychani.jasoseorab.R
 import io.github.baggychani.jasoseorab.Toast
+import io.github.baggychani.jasoseorab.Update
 import io.github.baggychani.jasoseorab.core.FieldType
 import io.github.baggychani.jasoseorab.core.HitKind
 import io.github.baggychani.jasoseorab.core.ImportResult
@@ -63,7 +64,7 @@ import java.io.File
 import java.time.LocalDate
 
 @Composable
-fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink) = when (val page = sheet.page) {
+fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Update) = when (val page = sheet.page) {
     is Page.App -> AppPage(desk, page.id)
     is Page.Answer -> AnswerPage(desk, page.pid, page.qid)
     is Page.Past -> PastPage(desk, page.pid, page.qid)
@@ -78,6 +79,8 @@ fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink) = when (val 
     Page.Find -> FindPage(desk)
     Page.Tools -> ToolsPage(desk)
     Page.Drive -> DrivePage(desk, link)
+    Page.Update -> UpdatePage(update)
+    Page.News -> NewsPage(update)
 }
 
 // ---------- 소재 ----------
@@ -93,7 +96,6 @@ fun ColumnScope.NotePage(desk: Desk, page: Page.Note) {
     val notes = rememberTextFieldState(start.notes)
     val tags = rememberTextFieldState(start.tags.joinToString(" ") { "#$it" })
     val old = start.oldFields.map { (key, label, text) -> Triple(key, label, rememberTextFieldState(text)) }
-    val dark = !page.fresh && noteColor(page.id).dark
     val typing = WindowInsets.isImeVisible
     OnEdit(title, notes, tags, *old.map { it.third }.toTypedArray()) {
         // 첫 글자를 쓰는 순간 서랍에 넣는다. 그 뒤로는 쓰는 대로 저장된다.
@@ -102,22 +104,22 @@ fun ColumnScope.NotePage(desk: Desk, page: Page.Note) {
     }
     DisposableEffect(Unit) { onDispose { now()?.let(desk::tidy) } }
     val body = remember { FocusRequester() }
-    CompositionLocalProvider(LocalInk provides if (dark) Crayon.Cream else Crayon.Ink) {
-        Grab {
-            if (page.fresh) Txt("떠오른 소재", hand(27.0), Modifier.semantics { heading() })
-            else Paper(title, "제목 붙이기", hand(27.0), Modifier.fillMaxWidth().semantics { heading() }, label = "제목", single = true)
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
-            Paper(notes, "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(body), label = "소재 글")
-            for ((_, label, state) in old) {
-                Txt(label, hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = if (dark) Crayon.Night else Crayon.Blue)
-                Paper(state, "비어 있음", plain(16.0, 1.7), Modifier.fillMaxWidth(), label = label)
-            }
-        }
-        if (!typing || !page.fresh) Paper(tags, "#태그", plain(14.5, 1.4, 600), Modifier.fillMaxWidth(), label = "태그", single = true, padding = PaddingValues(horizontal = 26.dp, vertical = 8.dp))
+    Grab {
+        if (page.fresh) Txt("떠오른 소재", hand(27.0), Modifier.semantics { heading() })
+        else Paper(title, "제목 붙이기", hand(27.0), Modifier.fillMaxWidth().semantics { heading() }, label = "제목", single = true)
     }
+    // 종이의 빈 곳 어디를 눌러도 이어 쓸 수 있게, 쓰는 칸이 남은 자리를 모두 차지한다.
+    if (old.isEmpty()) Paper(notes, "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.weight(1f).fillMaxWidth().focusRequester(body), label = "소재 글", padding = PaddingValues(horizontal = 26.dp))
+    else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
+        Paper(notes, "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(body), label = "소재 글")
+        for ((_, label, state) in old) {
+            Txt(label, hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = Crayon.Blue)
+            Paper(state, "비어 있음", plain(16.0, 1.7), Modifier.fillMaxWidth(), label = label)
+        }
+    }
+    if (!typing || !page.fresh) Paper(tags, "#태그", plain(14.5, 1.4, 600), Modifier.fillMaxWidth(), label = "태그", single = true, padding = PaddingValues(horizontal = 26.dp, vertical = 8.dp))
     Acts {
-        if (now() != null) Btn("버리기", if (noteColor(page.id).sheet == R.drawable.sheet_yellow || page.fresh) R.drawable.btn_cream else R.drawable.btn_yellow) { pages.toss { desk.toss(TrashKind.Material, page.id) } }
+        if (now() != null) Btn("버리기") { pages.toss { desk.toss(TrashKind.Material, page.id) } }
         else Btn("그만두기") { pages.close() }
         Btn(if (page.fresh) "서랍에 넣기" else "도로 넣기", R.drawable.btn_blue) { focus.clearFocus(); pages.close() }
     }

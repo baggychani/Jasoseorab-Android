@@ -119,7 +119,8 @@ class Store(
             require(isSafeId(q.id))
             val before = prev?.question(q.id)?.content ?: ""
             val lost = lost(before, q.content)
-            if (lost > 50 && lost > before.length * 0.3) keep(id, q.id, before, "guard", "대량 삭제 직전 자동 보관")
+            // 많이 지웠거나, 짧아도 모두 지웠으면 지우기 전의 글을 남긴다.
+            if ((lost > 50 && lost > before.length * 0.3) || (q.content.isBlank() && before.trim().length > 5)) keep(id, q.id, before, "guard", "대량 삭제 직전 자동 보관")
             val last = lastSnapshot(id, q.id)
             if (q.content.isNotBlank() && (last == null || (last.content != q.content && clock() - last.at >= SNAPSHOT_GAP))) append(id, q.id, q.content, "auto", "")
         }
