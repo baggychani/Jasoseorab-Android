@@ -17,7 +17,7 @@ class JasoseorabApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        desk = Desk(Store(File(filesDir, "data")), scope)
+        desk = Desk(Store(File(filesDir, "data"), private = Samples::owns), scope)
         art = Art(resources)
         scope.launch { desk.open() }
         scope.launch { art.load() }
