@@ -1,0 +1,25 @@
+package io.github.baggychani.jasoseorab
+
+import android.app.Application
+import io.github.baggychani.jasoseorab.core.Store
+import io.github.baggychani.jasoseorab.ui.Art
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** 화면이 돌아가거나 다시 만들어져도 책상은 하나다. */
+class JasoseorabApp : Application() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    lateinit var desk: Desk private set
+    lateinit var art: Art private set
+
+    override fun onCreate() {
+        super.onCreate()
+        desk = Desk(Store(File(filesDir, "data")), scope)
+        art = Art(resources)
+        scope.launch { desk.open() }
+        scope.launch { art.load() }
+    }
+}

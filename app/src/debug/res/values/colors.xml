@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 개발판은 아이콘 바탕이 밤색이라 정식 앱과 구별된다. -->
+    <color name="icon_background">#2B3152</color>
+</resources>

@@ -1,0 +1,130 @@
+[
+ {
+  "text": "1. 지원 동기를 써 주세요. (700자 이내, 공백 포함)\n2) 성장 과정\n최대 1,000byte\n문항 3 입사 후 포부 [300~500자]",
+  "questions": [
+   {
+    "title": "지원 동기를 써 주세요. (700자 이내, 공백 포함)",
+    "prompt": "",
+    "limit": {
+     "unit": "chars",
+     "min": 0,
+     "max": 700,
+     "enc": "utf8",
+     "nl": 1
+    }
+   },
+   {
+    "title": "성장 과정",
+    "prompt": "최대 1,000byte",
+    "limit": {
+     "unit": "bytes",
+     "min": 0,
+     "max": 1000,
+     "enc": "utf8",
+     "nl": 1
+    }
+   },
+   {
+    "title": "입사 후 포부 [300~500자]",
+    "prompt": "",
+    "limit": {
+     "unit": "chars",
+     "min": 300,
+     "max": 500,
+     "enc": "utf8",
+     "nl": 1
+    }
+   }
+  ]
+ },
+ {
+  "text": "① 빵을 좋아하는 이유\n한글 1자 = 3바이트, 1500바이트 이내\n② 가장 많이 태운 빵\n공백 제외 600자 미만",
+  "questions": [
+   {
+    "title": "빵을 좋아하는 이유",
+    "prompt": "한글 1자 = 3바이트, 1500바이트 이내",
+    "limit": {
+     "unit": "bytes",
+     "min": 0,
+     "max": 1500,
+     "enc": "utf8",
+     "nl": 1
+    }
+   },
+   {
+    "title": "가장 많이 태운 빵",
+    "prompt": "공백 제외 600자 미만",
+    "limit": {
+     "unit": "charsNoSpace",
+     "min": 0,
+     "max": 599,
+     "enc": "utf8",
+     "nl": 1
+    }
+   }
+  ]
+ },
+ {
+  "text": "우리 가게를 고른 이유\n(최소 200자 최대 800자)\n가장 자신 있는 일",
+  "questions": [
+   {
+    "title": "우리 가게를 고른 이유",
+    "prompt": "(최소 200자 최대 800자)",
+    "limit": {
+     "unit": "chars",
+     "min": 200,
+     "max": 800,
+     "enc": "utf8",
+     "nl": 1
+    }
+   },
+   {
+    "title": "가장 자신 있는 일",
+    "prompt": "",
+    "limit": {
+     "unit": "bytes",
+     "min": 0,
+     "max": 1000,
+     "enc": "utf8",
+     "nl": 1
+    }
+   }
+  ]
+ },
+ {
+  "text": "Q1.\n자기소개\n500자 이상",
+  "questions": [
+   {
+    "title": "자기소개",
+    "prompt": "500자 이상",
+    "limit": {
+     "unit": "chars",
+     "min": 500,
+     "max": 0,
+     "enc": "utf8",
+     "nl": 1
+    }
+   }
+  ]
+ },
+ {
+  "text": "3번 지원자격 확인\n3자리 숫자",
+  "questions": [
+   {
+    "title": "지원자격 확인",
+    "prompt": "3자리 숫자",
+    "limit": {
+     "unit": "bytes",
+     "min": 0,
+     "max": 1000,
+     "enc": "utf8",
+     "nl": 1
+    }
+   }
+  ]
+ },
+ {
+  "text": "",
+  "questions": []
+ }
+]

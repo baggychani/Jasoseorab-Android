@@ -1,0 +1,66 @@
+{
+  "name": "달빛제과",
+  "role": "신메뉴 기획",
+  "deadline": "2027-01-15T18:00",
+  "url": "https://example.com/apply",
+  "memo": "면접은 2월",
+  "memoRich": null,
+  "status": "writing",
+  "pinned": false,
+  "defaultLimit": {
+    "unit": "chars",
+    "min": 0,
+    "max": 700,
+    "enc": "utf8",
+    "nl": 1
+  },
+  "questions": [
+    {
+      "title": "지원 동기",
+      "prompt": "지원한 이유를 써 주세요.",
+      "content": "달을 닮은 빵을 만들고 싶습니다.\n\"둥근\" 것은 모두 좋아합니다. 🌕",
+      "memo": "",
+      "status": "draft",
+      "hasWritten": true,
+      "materialIds": [],
+      "limit": {
+        "unit": "chars",
+        "min": 0,
+        "max": 700,
+        "enc": "utf8",
+        "nl": 1
+      },
+      "comments": [
+        {
+          "id": "c1",
+          "start": 0,
+          "quote": "달을 닮은 빵",
+          "text": "좋아요",
+          "t": 1
+        }
+      ],
+      "id": "7bbfd4b455ab"
+    },
+    {
+      "title": "성장 과정",
+      "prompt": "",
+      "content": "",
+      "memo": "",
+      "status": "draft",
+      "hasWritten": false,
+      "materialIds": [],
+      "comments": [],
+      "limit": {
+        "unit": "chars",
+        "min": 0,
+        "max": 700,
+        "enc": "utf8",
+        "nl": 1
+      },
+      "id": "95c28a678091"
+    }
+  ],
+  "id": "fbc1f90c1514",
+  "createdAt": 1798212480342,
+  "updatedAt": 1798212480346
+}

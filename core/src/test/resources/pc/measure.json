@@ -1,0 +1,56 @@
+[
+ {
+  "text": "",
+  "chars": 0,
+  "charsNoSpace": 0,
+  "utf8": 0,
+  "utf8nl2": 0,
+  "euckr": 0,
+  "euckrnl2": 0
+ },
+ {
+  "text": "가나다 abc",
+  "chars": 7,
+  "charsNoSpace": 6,
+  "utf8": 13,
+  "utf8nl2": 13,
+  "euckr": 10,
+  "euckrnl2": 10
+ },
+ {
+  "text": "첫 줄\n둘째 줄\r\n셋째 줄\r넷째",
+  "chars": 16,
+  "charsNoSpace": 10,
+  "utf8": 36,
+  "utf8nl2": 39,
+  "euckr": 26,
+  "euckrnl2": 29
+ },
+ {
+  "text": "빵 굽는 고양이 🐈 café",
+  "chars": 15,
+  "charsNoSpace": 11,
+  "utf8": 31,
+  "utf8nl2": 31,
+  "euckr": 23,
+  "euckrnl2": 23
+ },
+ {
+  "text": "　전각 공백​",
+  "chars": 7,
+  "charsNoSpace": 5,
+  "utf8": 20,
+  "utf8nl2": 20,
+  "euckr": 14,
+  "euckrnl2": 14
+ },
+ {
+  "text": "漢字와 ½, “따옴표”…",
+  "chars": 13,
+  "charsNoSpace": 11,
+  "utf8": 32,
+  "utf8nl2": 32,
+  "euckr": 23,
+  "euckrnl2": 23
+ }
+]

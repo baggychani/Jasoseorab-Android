@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wall">#F3EAD6</color>
+    <color name="icon_background">#F3EAD6</color>
+    <style name="Theme.Jasoseorab" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/wall</item>
+        <item name="android:colorAccent">#2F4CC4</item>
+    </style>
+</resources>

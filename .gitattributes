@@ -1,0 +1,7 @@
+* text=auto
+*.bat text eol=crlf
+gradlew text eol=lf
+core/src/test/resources/** -text
+*.webp binary
+*.ttf binary
+*.jar binary

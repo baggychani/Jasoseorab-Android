@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.cxx/
+
+# 서명 열쇠와 비밀값, 실제 글은 올리지 않는다.
+*.jks
+*.keystore
+*.p12
+keystore.properties
+/data/
+/*.zip

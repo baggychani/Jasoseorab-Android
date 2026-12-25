@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 안드로이드 11 이하. 글만 백업한다. 날짜별 사본은 용량 때문에 뺀다. -->
+<full-backup-content>
+    <include domain="file" path="data/" />
+    <include domain="file" path="pc-base/" />
+    <exclude domain="file" path="data/backups/" />
+</full-backup-content>
