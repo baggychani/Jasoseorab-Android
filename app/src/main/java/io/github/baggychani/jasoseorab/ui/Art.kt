@@ -43,7 +43,7 @@ class Art(private val resources: Resources) {
     companion object {
         private val ALL = listOf(
             R.drawable.wall, R.drawable.wall_night, R.drawable.floor, R.drawable.floor_night, R.drawable.cab, R.drawable.inside, R.drawable.head,
-            R.drawable.front_a, R.drawable.front_b, R.drawable.front_c, R.drawable.label, R.drawable.strip, R.drawable.memo, R.drawable.bin, R.drawable.bin_empty,
+            R.drawable.front_a, R.drawable.front_b, R.drawable.front_c, R.drawable.label, R.drawable.strip, R.drawable.strip_yellow, R.drawable.memo, R.drawable.bin, R.drawable.bin_empty,
             R.drawable.sheet_cream, R.drawable.sheet_blue, R.drawable.sheet_yellow, R.drawable.page, R.drawable.card, R.drawable.ball, R.drawable.search,
             R.drawable.note_cream, R.drawable.note_yellow, R.drawable.note_blue, R.drawable.tag_yellow, R.drawable.tag_orange, R.drawable.tag_blue,
             R.drawable.btn_blue, R.drawable.btn_cream, R.drawable.btn_yellow, R.drawable.kind_cert, R.drawable.kind_lang, R.drawable.kind_award,

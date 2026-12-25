@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.baggychani.jasoseorab.core.ImportResult
 import io.github.baggychani.jasoseorab.core.Material
+import io.github.baggychani.jasoseorab.core.Note
+import io.github.baggychani.jasoseorab.core.PcCopy
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.Question
 import io.github.baggychani.jasoseorab.core.Shelf
@@ -200,12 +202,35 @@ class Desk(
 
     fun purge(item: TrashItem) = act("지우지 못했어요") { withContext(disk) { store.purge(item) }; reload() }
 
-    // ---------- 가져오기, 백업, 예시 ----------
+    // ---------- PC와 주고받기 ----------
+    /** PC의 글을 넣는 중. 그동안에는 화면을 누를 수 없다. 옛 글을 펼쳐 고치면 방금 넣은 글을 덮게 된다. */
+    var receiving by mutableStateOf(false); private set
+
+    suspend fun connection() = withContext(disk) { store.connection }
+    suspend fun connect(folderId: String) = withContext(disk) { store.connect(folderId) }
+    suspend fun disconnect() = withContext(disk) { store.disconnect() }
+    suspend fun standing() = withContext(disk) { store.standing() }
+
+    /** 쓰던 글을 모두 저장하고 PC의 글을 넣는다. 고치는 종이가 펼쳐져 있으면 넣지 않고 null을 돌려준다. */
+    suspend fun receive(copy: PcCopy, editing: () -> Boolean): ImportResult? {
+        flush()
+        if (editing() || waiting.isNotEmpty() || receiving) return null
+        receiving = true
+        try { return withContext(NonCancellable + disk) { store.receive(copy) } } finally { withContext(NonCancellable) { runCatching { reload() }; receiving = false } }
+    }
+
+    /** 고친 글을 PC에 전할 글로 적어 두고, PC가 아직 받지 않은 것을 모두 돌려준다. */
+    suspend fun notes(): List<Note> { flush(); return withContext(NonCancellable + disk) { store.writeNotes(); store.openNotes() } }
+    suspend fun markSent(ids: Set<String>) = withContext(NonCancellable + disk) { store.markSent(ids) }
+
+    // ---------- 백업과 예시 ----------
     suspend fun importBackup(file: File): Result<ImportResult> {
         timer?.cancel()
         flush()
+        receiving = true
         val result = runCatching { withContext(disk) { store.importBackup(file) } }
         runCatching { reload() }
+        receiving = false
         return result
     }
 

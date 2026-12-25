@@ -103,11 +103,15 @@ class Cabinet(private val scope: CoroutineScope, active: Drawer = Drawer.Apps, o
     /** 앞판에 가려지지 않는 높이 */
     fun insideHeight(d: Drawer) = max(0f, (frontY(d) + 3 * frame.rem - insideY(d)) / insideScale(d))
 
-    /** 닫혀 있을 때 종이는 한자리에 겹쳐 있고, 당기는 만큼 펼쳐진다. at은 목록에서 n번째 종이가 놓인 자리 */
+    /** 닫혀 있을 때 종이는 앞판 뒤에 모두 숨어 있고, 당기는 만큼 올라오며 펼쳐진다. at은 목록에서 n번째 종이가 놓인 자리 */
     fun fold(d: Drawer, n: Int, at: Float): Float {
-        val f = if (d == active) 1 - min(1f, q) else 1f
-        return if (f == 0f) 0f else f * ((.5f + min(n, 3) * .75f) * frame.rem - at)
+        val f = if (d == active) 1 - min(1f, q / .88f) else 1f
+        return if (f == 0f) 0f else f * ((5.2f + min(n, 3) * .5f) * frame.rem - at)
     }
+    /** 종이가 겹쳐 있는 동안에는 글을 비워 둔다. 글자가 다음 종이에 잘려 보이지 않게, 거의 다 펼쳐진 다음 나타난다. */
+    fun inkShown(d: Drawer) = if (d == active) ((q - .5f) / .35f).coerceIn(0f, 1f) else 0f
+    /** 벽에 붙은 것들. 윗판이 내려와 덮기 전에 먼저 비켜 준다. */
+    val wallShown get() = (1 - q * 3.2f).coerceIn(0f, 1f)
 }
 
 /** 위에서부터 정해진 높이만 보이게 자른다. */

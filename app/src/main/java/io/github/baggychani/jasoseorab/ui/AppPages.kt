@@ -96,7 +96,7 @@ fun ColumnScope.AppPage(desk: Desk, id: String) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     val limit = p.limitOf(q)
                     val state = if (q.isEmpty) limit.describe() else limit.progress(q.content)
-                    Txt(state, plain(13.5), Modifier.weight(1f), color = if (limit.isOver(q.content)) Crayon.Over else Crayon.Soft, lines = 1)
+                    Txt(state, plain(14.0), Modifier.weight(1f), color = if (limit.isOver(q.content)) Crayon.Over else Crayon.Soft, lines = 1)
                     if (!q.isEmpty) Link("복사") { context.copy(q.content); desk.toast = Toast("답변을 복사했어요") }
                     Link(if (q.isEmpty) "쓰기" else "고치기") { pages.open(Page.Answer(id, q.id)) }
                 }
@@ -105,7 +105,7 @@ fun ColumnScope.AppPage(desk: Desk, id: String) {
         item(key = "add") { StripButton("문항 더하기", height = 62.dp) { pages.open(Page.AddQuestions(id), it) } }
         item(key = "send") {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween) {
-                Link("PC로 보낼 파일 만들기") { context.shareProject(p) }
+                Link("파일로 내보내기") { context.shareProject(p) }
                 Link("이 지원서 버리기", color = Crayon.Over) { pages.toss { desk.toss(TrashKind.Project, id) } }
             }
         }
@@ -167,8 +167,8 @@ fun ColumnScope.AnswerPage(desk: Desk, pid: String, first: String) {
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Txt(limit.progress(text), hand(19.0), color = if (over) Crayon.Over else Crayon.Ink, lines = 1)
-            if (over) Txt("${format(limit.measure(text) - limit.max)}${limit.suffix} 넘쳤어요", plain(13.0, 1.3, 700), color = Crayon.Over, lines = 1)
-            else if (limit.unit == LimitUnit.CharsNoSpace) Txt("공백 제외", plain(13.0, 1.3), color = Crayon.Soft, lines = 1)
+            if (over) Txt("${format(limit.measure(text) - limit.max)}${limit.suffix} 넘쳤어요", plain(13.5, 1.3, 700), color = Crayon.Over, lines = 1)
+            else if (limit.unit == LimitUnit.CharsNoSpace) Txt("공백 제외", plain(13.5, 1.3), color = Crayon.Soft, lines = 1)
         }
         Link("되돌리기", enabled = field.undoState.canUndo) { field.undoState.undo() }
         Link("다시", enabled = field.undoState.canRedo) { field.undoState.redo() }
@@ -204,9 +204,9 @@ fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
             Column(Modifier.fillMaxWidth().dashedLine().press(label = if (open) "접기" else "펼치기") { opened = if (open) null else s.id }.padding(vertical = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                     Txt(whenWritten(s.at), hand(18.0), Modifier.weight(1f), lines = 1)
-                    Txt("${s.content.codePointCount(0, s.content.length)}자", plain(13.5), color = Crayon.Soft)
+                    Txt("${s.content.codePointCount(0, s.content.length)}자", plain(14.0), color = Crayon.Soft)
                 }
-                if (s.label.isNotBlank()) Txt(s.label.substringBefore(':'), plain(13.0, 1.4, 600), color = Crayon.Blue, lines = 1)
+                if (s.label.isNotBlank()) Txt(s.label.substringBefore(':'), plain(13.5, 1.4, 600), color = Crayon.Blue, lines = 1)
                 Txt(s.content, plain(15.0, 1.7), Modifier.padding(top = 4.dp), lines = if (open) Int.MAX_VALUE else 2)
                 if (open) Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.Center) {
                     Btn("이 글로 바꾸기", R.drawable.btn_yellow) { desk.bringBack(pid, qid, s.content); pages.close() }
@@ -290,7 +290,7 @@ private fun QuestionPaste(text: TextFieldState, base: Limit) {
         Row(Modifier.fillMaxWidth().dashedLine().padding(vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Number(i + 1)
             Txt(q.title, plain(15.0, 1.4, 600), Modifier.weight(1f), lines = 2)
-            Txt(Limit.from(q.limitJson).let { if (it.max > 0 && it.unit != LimitUnit.None) "${it.max}${it.suffix}" else "제한 없음" }, plain(13.5), color = Crayon.Soft)
+            Txt(Limit.from(q.limitJson).let { if (it.max > 0 && it.unit != LimitUnit.None) "${it.max}${it.suffix}" else "제한 없음" }, plain(14.0), color = Crayon.Soft)
         }
     }
 }
@@ -312,7 +312,7 @@ fun ColumnScope.NewAppPage(desk: Desk) {
         Txt("문항", hand(16.0), Modifier.padding(top = 16.dp, bottom = 6.dp), color = Crayon.Blue)
         QuestionPaste(questions, limit)
         LimitEditor(limit) { limit = it }
-        Txt("문항에 글자 수가 적혀 있으면 그 기준을 먼저 써요.", plain(13.5), Modifier.padding(top = 6.dp, bottom = 16.dp), color = Crayon.Soft)
+        Txt("문항에 글자 수가 적혀 있으면 그 기준을 먼저 써요.", plain(14.0), Modifier.padding(top = 6.dp, bottom = 16.dp), color = Crayon.Soft)
     }
     Acts {
         Btn("그만두기") { pages.close() }
@@ -341,7 +341,7 @@ fun ColumnScope.EditAppPage(desk: Desk, id: String) {
         Txt("진행 상태", hand(16.0), Modifier.padding(top = 16.dp, bottom = 6.dp), color = Crayon.Blue)
         Choices(ProjectStatus.entries, p.status, { it.label }) { s -> desk.project(id)?.let { desk.put(it.edit(status = s)) } }
         LimitEditor(p.defaultLimit) { l -> desk.project(id)?.let { desk.put(it.edit(limit = l)) } }
-        Txt("새로 더하는 문항에 쓰는 기준이에요. 이미 있는 문항은 바뀌지 않아요.", plain(13.5), Modifier.padding(top = 6.dp, bottom = 16.dp), color = Crayon.Soft)
+        Txt("새로 더하는 문항에 쓰는 기준이에요. 이미 있는 문항은 바뀌지 않아요.", plain(14.0), Modifier.padding(top = 6.dp, bottom = 16.dp), color = Crayon.Soft)
     }
     Acts { Btn("다 됐어요", R.drawable.btn_blue) { pages.close() } }
 }

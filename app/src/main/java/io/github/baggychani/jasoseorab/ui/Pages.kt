@@ -66,6 +66,10 @@ sealed interface Page {
     data object Trash : Page
     data object Find : Page
     data object Tools : Page
+    data object Drive : Page
+
+    /** 글을 고치는 종이. 펼쳐 둔 동안에는 그 밑의 글이 바뀌면 안 된다. */
+    val edits get() = when (this) { is App, Trash, Find, Tools, Drive, PickKind -> false; else -> true }
 
     /** 앱이 뒤에서 꺼졌다 다시 열려도 쓰던 자리로 돌아오게 적어 두는 글. 잠깐 여는 종이는 적지 않는다. */
     fun note(): String? = when (this) {
@@ -98,12 +102,14 @@ class Pages(private val scope: CoroutineScope) {
     val stack = mutableStateListOf<Sheet>()
     val top get() = stack.lastOrNull { !it.leaving }
     var calm = false
+    /** 잠깐 종이를 뽑을 수 없는 때 */
+    var locked: () -> Boolean = { false }
     /** 구긴 종이를 휴지통으로 던지는 중 */
     val ball = Animatable(0f)
     lateinit var focus: FocusManager
 
     fun open(page: Page, origin: Rect? = null) {
-        if (top?.page == page) return
+        if (top?.page == page || locked()) return
         focus.clearFocus()
         val sheet = Sheet(page, origin?.takeIf { it.width > 1 && it.height > 1 }, shown = calm)
         stack += sheet
@@ -202,7 +208,7 @@ private val Page.paper get() = when (this) {
 private val Page.title get() = when (this) {
     is Page.App -> "지원서"; is Page.Answer -> "답변 쓰기"; is Page.Past -> "지난 글"; is Page.EditQuestion -> "문항 고치기"; is Page.AddQuestions -> "문항 더하기"
     is Page.EditApp -> "지원 정보"; Page.NewApp -> "새 지원서"; is Page.Note -> "소재"; Page.PickKind -> "새 스펙"; is Page.SpecCard -> "스펙"; Page.Trash -> "휴지통"
-    Page.Find -> "찾기"; Page.Tools -> "가져오기와 백업"
+    Page.Find -> "찾기"; Page.Tools -> "백업"; Page.Drive -> "PC와 잇기"
 }
 
 /** 종이의 윗부분. 여기를 잡고 내리면 도로 들어간다. */

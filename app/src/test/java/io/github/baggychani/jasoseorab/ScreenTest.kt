@@ -1,6 +1,7 @@
 package io.github.baggychani.jasoseorab
 
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -16,11 +18,19 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import io.github.baggychani.jasoseorab.core.DriveTrouble
+import io.github.baggychani.jasoseorab.core.FakeDrive
+import io.github.baggychani.jasoseorab.core.Limit
+import io.github.baggychani.jasoseorab.core.LimitUnit
+import io.github.baggychani.jasoseorab.core.Project
+import io.github.baggychani.jasoseorab.core.Question
 import io.github.baggychani.jasoseorab.core.Shelf
 import io.github.baggychani.jasoseorab.core.Store
+import io.github.baggychani.jasoseorab.core.stringify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -28,9 +38,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Duration
 
 /** 실제 앱을 켜고 손으로 하듯 눌러 본다. 저장은 화면이 아니라 파일을 다시 읽어 확인한다. */
 @RunWith(RobolectricTestRunner::class)
@@ -42,7 +54,13 @@ class ScreenTest {
     private val app get() = rule.activity.application as JasoseorabApp
     private fun saved(): Shelf { rule.waitForIdle(); app.desk.saveNow(); return Store(File(app.filesDir, "data")).load() }
 
-    @Before fun open() { rule.waitUntil(20_000) { app.desk.ready && app.art.ready }; rule.waitForIdle() }
+    @Before fun open() {
+        rule.waitUntil(20_000) { app.desk.ready && app.art.ready }
+        // 처음 열면 PC와 잇는 종이가 먼저 나온다.
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("구글 계정으로 잇기").fetchSemanticsNodes().isNotEmpty() }
+        shot("00-처음 열었을 때")
+        tap("나중에 잇기")
+    }
 
     private fun tap(text: String): SemanticsNodeInteraction = rule.onNode(hasText(text) and hasClickAction()).also { it.performClick(); rule.waitForIdle() }
     private fun field(label: String) = rule.onNode(hasContentDescription(label) and hasSetTextAction())
@@ -132,9 +150,9 @@ class ScreenTest {
         rule.onNodeWithText("문항 고치기").performClick()
         shot("$prefix-5-문항")
         repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
-        tap("밀어 넣기")
-        tap("소재 창고"); shot("$prefix-6-소재 창고"); tap("밀어 넣기")
-        tap("자격·스펙"); shot("$prefix-7-스펙"); tap("밀어 넣기")
+        tap("서랍 닫기")
+        tap("소재 창고"); shot("$prefix-6-소재 창고"); tap("서랍 닫기")
+        tap("자격·스펙"); shot("$prefix-7-스펙"); tap("서랍 닫기")
         rule.onNodeWithText("답변과 소재 찾기").performClick()
         field("기억나는 말을 적어 보세요").performTextInput("질문")
         shot("$prefix-8-찾기")
@@ -150,9 +168,69 @@ class ScreenTest {
     @Test @Config(qualifiers = "w411dp-h891dp-night-xhdpi") fun `어두운 화면`() = tour("어둡게")
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `작은 핸드폰과 큰 글씨`() = tour("작게")
 
-    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `가져오기와 백업을 펼친다`() {
-        tap("지원서"); tap("PC에서 쓴 글 가져오기")
-        shot("14-가져오기와 백업")
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `백업을 펼친다`() {
+        rule.runOnUiThread { app.desk.addSamples() }; saved()
+        tap("지원서"); rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("백업")); tap("백업")
+        shot("14-백업")
+    }
+
+    @Test fun `구글 드라이브로 PC와 이어 글을 받고 고친 글을 올린다`() = FakeDrive().use { drive ->
+        val limit = Limit(LimitUnit.Chars, max = 700)
+        val p = Project.new("구름빵집", "제빵", "2099-12-31", limit, listOf(Question.new("지원 동기", limit).write("PC에서 쓴 답변입니다.", 1)))
+        drive.put("Jasoseorab/jasoseorab.storage.json", """{"app":"Jasoseorab","version":1,"id":"folder-1"}""")
+        drive.put("Jasoseorab/projects/${p.id}.json", p.json.stringify(2))
+        drive.put("Jasoseorab/specs.json", "[]")
+        val login = FakeLogin(drive); app.link.login = login; app.link.host = drive.host
+        // 드라이브의 답은 다른 스레드에서 오므로, 화면 스레드를 돌려 가며 기다린다.
+        fun until(what: String, done: () -> Boolean) { for (n in 1..1500) { shadowOf(Looper.getMainLooper()).idle(); rule.waitForIdle(); if (done()) return; Thread.sleep(10) }; error("기다려도 오지 않음: $what, ${app.link.doing}, ${app.link.trouble}") }
+        fun idle() = until("맞추기") { app.link.doing == null && !app.desk.receiving }
+
+        // 구글 설정이 끝나지 않았으면 무엇이 남았는지 알려 주고, 글은 그대로다.
+        login.refuse = DriveTrouble(DriveTrouble.Why.Setup, "구글 10")
+        tap("PC와 잇기"); tap("구글 계정으로 잇기"); idle()
+        rule.onNodeWithText("구글 설정이 아직 끝나지 않았어요").assertExists()
+        shot("15-구글 설정 전")
+        login.refuse = null
+        tap("구글 계정으로 잇기"); idle()
+        rule.onNodeWithText("PC와 이어져 있어요").assertExists()
+        assertEquals("구름빵집", saved().projects.single().name)
+        shot("16-PC와 이음")
+        tap("닫기"); shot("17-이은 뒤 서랍장")
+
+        // 핸드폰에서 고치고 종이를 덮으면 드라이브에 새 파일로 올라간다. PC의 파일은 그대로다.
+        val before = drive.at("Jasoseorab/projects/${p.id}.json")!!.text
+        tap("지원서"); rule.onNode(hasText("구름빵집") and hasClickAction()).performTouchInput { click(Offset(80f, 60f)) }
+        rule.onAllNodesWithText("고치기")[0].performClick()
+        field("답변").performTextReplacement("핸드폰에서 고친 답변입니다.")
+        // 쓰는 동안 PC에서 바뀐 글이 와도 쓰던 글은 그대로다.
+        drive.put("Jasoseorab/projects/${p.id}.json", p.edit(role = "제과").json.stringify(2))
+        rule.runOnUiThread { app.link.sync() }; idle()
+        assertEquals("제빵", saved().projects.single().role)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle(); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2)) // 종이를 덮고 잠깐 뒤에 맞춘다.
+        until("올리기") { drive.within("Jasoseorab-Phone").isNotEmpty() && app.desk.shelf.projects.single().role == "제과" }; idle()
+        assertEquals("핸드폰에서 고친 답변입니다.", saved().projects.single().questions[0].content)
+        assertTrue(drive.within("Jasoseorab-Phone").single().text.contains("핸드폰에서 고친 답변입니다."))
+        assertTrue(before != drive.at("Jasoseorab/projects/${p.id}.json")!!.text && drive.requests.all { it.startsWith("GET ") || it.startsWith("POST ") })
+
+        // 구글의 허락이 끝나도 글은 그대로 있고, 다시 허용하면 이어진다.
+        repeat(2) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+        login.expired = true; rule.runOnUiThread { app.link.sync() }; idle()
+        tap("확인 필요"); shot("18-다시 허용하기")
+        login.expired = false; tap("다시 허용하기"); idle()
+        rule.onNodeWithText("지금 맞추기").assertExists()
+        assertEquals("핸드폰에서 고친 답변입니다.", saved().projects.single().questions[0].content)
+        tap("연결 끊기"); tap("한 번 더 누르면 연결을 끊어요"); idle()
+        rule.onNodeWithText("구글 계정으로 잇기").assertExists()
+        assertEquals(1, saved().projects.size)
+    }
+
+    private class FakeLogin(val drive: FakeDrive) : Login {
+        var refuse: Exception? = null
+        var expired = false
+        override suspend fun ask(account: String?, pick: Boolean): Login.Answer { refuse?.let { throw it }; if (expired) throw DriveTrouble(DriveTrouble.Why.Login); return Login.Answer.Key(drive.token) }
+        override fun read(data: android.content.Intent?) = Login.Answer.Key(drive.token)
+        override suspend fun forget(token: String) = Unit
     }
 
     @Test fun `서랍을 손으로 당겨 연다`() {
@@ -160,6 +238,6 @@ class ScreenTest {
         shot("13-반쯤 당긴 서랍")
         rule.onAllNodesWithText("지원서").onLast().performTouchInput { up() }
         rule.waitForIdle()
-        rule.onNodeWithText("밀어 넣기").assertExists()
+        rule.onNodeWithText("서랍 닫기").assertExists()
     }
 }

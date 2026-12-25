@@ -19,7 +19,7 @@ data class Connection(val folderId: String, val device: String)
  * - Kept: keep의 칸은 PC의 글과 달라서 바꾸지 않았고, PC에서 고르기를 기다린다.
  * - Chosen: PC에서 골랐다. 지금 PC의 글이 최종이다.
  */
-internal data class Handled(val result: Result, val keep: Set<String> = emptySet()) { enum class Result { Applied, Kept, Chosen } }
+internal data class Handled(val result: Result, val keep: Set<String> = emptySet(), val at: Long = 0) { enum class Result { Applied, Kept, Chosen } }
 
 /** 같은 쪽지가 여러 번 나오면 마지막 줄이 맞다. 읽을 수 없는 줄과 모르는 결과는 아직 처리하지 않은 것으로 본다. */
 internal fun readHandled(lines: List<String>): Map<String, Handled> {
@@ -27,7 +27,8 @@ internal fun readHandled(lines: List<String>): Map<String, Handled> {
     for (line in lines) {
         val json = runCatching { parseJson(line) }.getOrNull() as? JsonObject ?: continue
         val result = Handled.Result.entries.find { it.name.lowercase(Locale.ROOT) == json.text("result") } ?: continue
-        out[json.text("id")] = Handled(result, json.texts("keep").toSet())
+        // PC에서 넣은 뒤에 되돌린 글은 예전 글이 맞으므로, 올라왔는지 견주어 보지 않게 시각을 비운다.
+        out[json.text("id")] = Handled(result, json.texts("keep").toSet(), if (json.texts("undone").isEmpty()) json.number("t") else 0)
     }
     return out
 }
@@ -39,6 +40,9 @@ value class Note(val json: JsonObject) {
     val kind get() = json.text("kind")
     val base get() = json["base"] ?: JsonNull
     val next get() = json["next"] ?: JsonNull
+    /** 칸 이름으로 본 앞뒤 모습 */
+    internal val before get() = if (kind == "question.content") mapOf("content" to base) else (base as? JsonObject).orEmpty()
+    internal val after get() = if (kind == "question.content") mapOf("content" to next) else (next as? JsonObject).orEmpty()
     /** 시각 순서로 줄을 세울 수 있고 서로 겹치지 않는 이름 */
     val fileName get() = "note-%013d-%s.json".format(Locale.ROOT, at, id)
 }
@@ -115,6 +119,23 @@ internal data class Link(
 ) {
     fun toJson() = obj("told" to told, "notes" to notes.map { it.json }, "sent" to sent.toList(), "choosing" to JsonObject(choosing.mapValues { json(it.value.toList()) }))
 
+    /**
+     * PC판이 넣었다고 적었지만 정작 그 글은 아직 드라이브에 올라오지 않은 쪽지. 드라이브는 파일을 하나씩 따로 올린다.
+     * 처리 결과만 먼저 믿으면 핸드폰의 글이 잠깐 고치기 전 글로 돌아가 보이므로, 글이 올라올 때까지 처리하지 않은 것으로 본다.
+     */
+    fun early(theirs: JsonObject, handled: Map<String, Handled>, now: Long): Set<String> {
+        fun Note.where() = json.text("questionId")
+        return notes.filterIndexed { i, note ->
+            val h = handled[note.id] ?: return@filterIndexed false
+            if (h.result == Handled.Result.Chosen || now - h.at > 86_400_000 || theirs.number("updatedAt") > h.at) return@filterIndexed false
+            val there = if (note.where().isEmpty()) theirs else theirs.objects("questions").find { it.text("id") == note.where() } ?: return@filterIndexed h.result == Handled.Result.Applied
+            note.after.any { (key, next) ->
+                val v = there[key] ?: JsonNull
+                key !in h.keep && v != next && (note.before[key] == v || notes.take(i).any { it.where() == note.where() && (it.before[key] == v || it.after[key] == v) })
+            }
+        }.mapTo(HashSet()) { it.id }
+    }
+
     /** PC판의 처리 결과를 기준(base)에 한 번씩만 반영하고, 끝난 쪽지를 뺀다. */
     fun settle(raw: JsonObject?, handled: Map<String, Handled>): Pair<JsonObject?, Link> {
         var base = raw
@@ -133,6 +154,17 @@ internal data class Link(
         val ids = left.mapTo(HashSet()) { it.id }
         return base to copy(notes = left, sent = sent.filterTo(LinkedHashSet()) { it in ids }, choosing = waiting)
     }
+
+    /** PC가 아직 끝내지 않은 칸. 여기는 핸드폰의 글을 그대로 두고, 나머지는 모두 PC의 글을 따른다. question이 비어 있으면 지원서나 소재의 칸이다. */
+    fun holds(question: String, key: String) = notes.any { note ->
+        val fields = when (note.kind) {
+            "project.create" -> if (question.isEmpty()) note.next as JsonObject else (note.next as JsonObject).objects("questions").find { it.text("id") == question } ?: return@any false
+            else -> { if (note.json.text("questionId") != question) return@any false; note.after }
+        }
+        key in fields && (note.kind.endsWith(".create") || choosing[note.id]?.contains(key) ?: true)
+    }
+
+    fun holds(question: String) = notes.any { note -> note.json.text("questionId") == question || (note.kind == "project.create" && (note.next as JsonObject).objects("questions").any { it.text("id") == question }) }
 
     /** 고친 내용을 쪽지로 덧붙인다. 앞의 쪽지 번호를 적어, PC판이 순서대로 합치게 한다. */
     fun add(changes: List<Change>, mine: JsonObject, to: Connection, now: Long): Link {

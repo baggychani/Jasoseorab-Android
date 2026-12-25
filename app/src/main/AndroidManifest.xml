@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 인터넷 권한이 없다. 글은 이 폰 안에만 있고, 밖으로 내보내는 것은 사용자가 고른 파일뿐이다. -->
+    <!-- 구글 드라이브로 PC와 글을 맞추는 데만 쓴다. 다른 곳에는 접속하지 않는다. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 인터넷이 닿을 때 이어서 올리려고 연결 상태만 본다. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".JasoseorabApp"
@@ -23,6 +26,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".SendJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -104,12 +105,24 @@ fun <T> Choices(items: List<T>, picked: T, label: (T) -> String, modifier: Modif
         }
     }
 
-/** 새로 쓰기처럼 줄 하나를 차지하는 크림색 띠 */
+/** 줄 하나를 차지하는 크림색 버튼 */
 @Composable
 fun StripButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 76.dp, hint: String = "", onClick: (Rect) -> Unit) =
     Column(modifier.fillMaxWidth().height(height).press(enabled) { onClick(it) }.art(R.drawable.strip).padding(horizontal = 20.dp), Arrangement.Center) {
         Txt(text, hand(21.0), color = Crayon.Ink, lines = 1)
-        if (hint.isNotEmpty()) Txt(hint, plain(13.5, 1.4), color = Crayon.Soft, lines = 1)
+        if (hint.isNotEmpty()) Txt(hint, plain(14.0, 1.4, 600), color = Crayon.Soft, lines = 1)
+    }
+
+/** 새로 쓰는 버튼. 입력칸으로 보이지 않게 선명한 노란 종이에 더하기 표시를 단다. */
+@Composable
+fun NewButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, inner: Modifier = Modifier, onClick: (Rect) -> Unit) =
+    Row(modifier.fillMaxWidth().height(76.dp).press(enabled) { onClick(it) }.art(R.drawable.strip_yellow).then(inner).padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).drawBehind {
+            drawOval(Crayon.Blue); drawOval(Crayon.Ink, style = Stroke(2.5.dp.toPx()))
+            val c = center; val r = 8.dp.toPx()
+            for (d in listOf(Offset(r, 0f), Offset(0f, r))) drawLine(Crayon.Cream, c - d, c + d, 3.5.dp.toPx(), StrokeCap.Round)
+        })
+        Txt(text, hand(22.0), color = Crayon.Ink, lines = 1)
     }
 
 fun Modifier.dashedLine(color: Color = Crayon.Line) = drawBehind {
@@ -128,7 +141,7 @@ fun Paper(
         lineLimits = if (single) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(), cursorBrush = SolidColor(if (ink == Crayon.Ink) Crayon.Blue else ink),
         decorator = { field ->
             Box(Modifier.padding(padding)) {
-                if (state.text.isEmpty()) Txt(placeholder, style, color = if (ink == Crayon.Ink) Color(0xFF6A4C10).copy(alpha = .75f) else ink.copy(alpha = .75f), lines = if (single) 1 else 3)
+                if (state.text.isEmpty()) Txt(placeholder, style, color = if (ink == Crayon.Ink) Color(0xFF5E430C).copy(alpha = .9f) else ink.copy(alpha = .9f), lines = if (single) 1 else 3)
                 field()
             }
         },

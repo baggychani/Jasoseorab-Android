@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -77,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import io.github.baggychani.jasoseorab.Desk
+import io.github.baggychani.jasoseorab.PcLink
 import io.github.baggychani.jasoseorab.R
 import io.github.baggychani.jasoseorab.Toast
 import io.github.baggychani.jasoseorab.core.Deadline
@@ -90,7 +92,7 @@ import kotlin.math.min
 
 /** 서랍장이 있는 방. 벽과 바닥, 서랍장, 뽑아 놓은 종이까지 화면 전부다. */
 @Composable
-fun Room(desk: Desk, art: Art) {
+fun Room(desk: Desk, art: Art, link: PcLink) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val outside = LocalDensity.current
         val rem = min(constraints.maxWidth.toFloat(), 440 * outside.density) / 39
@@ -104,7 +106,7 @@ fun Room(desk: Desk, art: Art) {
             if (desk.failed) Failed(desk)
             else {
                 val shown by animateFloatAsState(if (art.ready && desk.ready) 1f else 0f, tween(250), label = "방")
-                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, frame) }
+                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, frame) }
             }
         }
     }
@@ -124,7 +126,7 @@ private fun BoxScope.Failed(desk: Desk) {
 private fun onWall() = if (isSystemInDarkTheme()) Crayon.Night else Crayon.Ink
 
 @Composable
-private fun Inside(desk: Desk, frame: Frame) {
+private fun Inside(desk: Desk, link: PcLink, frame: Frame) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
@@ -135,10 +137,18 @@ private fun Inside(desk: Desk, frame: Frame) {
     })) { Pages(scope) }
     cabinet.frame = frame
     cabinet.calm = calm; pages.calm = calm
+    pages.locked = { desk.receiving }
     cabinet.onBump = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
-    BackHandler(cabinet.open || pages.top != null) { if (pages.top != null) pages.close() else cabinet.go(cabinet.active, false) }
+    BackHandler(cabinet.open || pages.top != null) { if (desk.receiving) return@BackHandler; if (pages.top != null) pages.close() else cabinet.go(cabinet.active, false) }
     BarColors(light = !isSystemInDarkTheme() && !cabinet.open && pages.top == null)
+    // 종이에 쓰는 동안에는 PC의 글을 넣지 않고, 다 덮으면 맞춘다.
+    SideEffect { link.editing = { pages.stack.any { it.page.edits } } }
+    val editing = pages.stack.any { it.page.edits }
+    var edited by remember { mutableStateOf(false) }
+    LaunchedEffect(editing) { if (editing) edited = true else if (edited) { edited = false; link.nudge() } }
+    // 처음 열면 PC와 잇는 종이부터 보여 준다.
+    LaunchedEffect(Unit) { if (!link.greeted && !link.linked) { delay(500); if (pages.stack.isEmpty()) pages.open(Page.Drive) } }
     // 첫 칸이 한 번 달싹여 당길 수 있다고 알려 준다.
     LaunchedEffect(Unit) { delay(900); if (!calm && cabinet.p == 0f && !cabinet.open && pages.stack.isEmpty()) cabinet.go(Drawer.Apps, false, 1.5f) }
 
@@ -148,16 +158,17 @@ private fun Inside(desk: Desk, frame: Frame) {
             Box(if (busy) Modifier.clearAndSetSemantics { } else Modifier) {
                 // 서랍장 위의 쪽지는 크기가 정해져 있어 글씨를 조금만 키운다.
                 val density = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.1f))) { Stage(desk, cabinet, pages) }
-                for (d in Drawer.entries) DrawerBox(d, desk, cabinet, Modifier.zIndex(if (d == cabinet.active) 5f else 1f))
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.1f))) { Stage(desk, link, cabinet, pages) }
+                for (d in Drawer.entries) DrawerBox(d, desk, link, cabinet, Modifier.zIndex(if (d == cabinet.active) 5f else 1f))
                 Head(desk, cabinet, Modifier.zIndex(6f))
             }
             val dim by animateFloatAsState(if (busy) .6f else 0f, tween(250), label = "어둡게")
             if (busy || dim > 0) Box(Modifier.fillMaxSize().drawBehind { drawRect(Crayon.Scrim, alpha = dim) }
                 .then(if (busy) Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); pages.close() } } else Modifier))
-            PageStack(pages, frame.h) { PageContent(it, desk) }
+            PageStack(pages, frame.h) { PageContent(it, desk, link) }
             Ball(pages, frame)
             Notice(desk, frame)
+            if (desk.receiving) Box(Modifier.fillMaxSize().pointerInput(Unit) { })
         }
     }
 }
@@ -176,7 +187,7 @@ private fun DrawScope.tile(image: ImageBitmap, top: Float, width: Float, height:
 }
 
 @Composable
-private fun Stage(desk: Desk, c: Cabinet, pages: Pages) {
+private fun Stage(desk: Desk, link: PcLink, c: Cabinet, pages: Pages) {
     val f = c.frame
     val art = LocalArt.current
     val night = isSystemInDarkTheme()
@@ -191,13 +202,16 @@ private fun Stage(desk: Desk, c: Cabinet, pages: Pages) {
         tile(floor, top, size.width, 300.dp.toPx())
     }.then(if (idle) Modifier else Modifier.clearAndSetSemantics { })) {
         Box(Modifier.align(Alignment.TopCenter).size(390.dp, 720.dp).graphicsLayer { translationY = f.oy; scaleX = f.k; scaleY = f.k; transformOrigin = TransformOrigin(.5f, 0f) }) {
-            Row(Modifier.offset(18.dp, 10.dp).size(354.dp, 54.dp).press(idle) { pages.open(Page.Find, it) }.art(R.drawable.strip).padding(horizontal = 18.dp),
-                Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
-                Pic(R.drawable.search, Modifier.size(30.dp))
-                Txt("답변과 소재 찾기", plain(16.0), color = Crayon.Soft, lines = 1)
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = c.wallShown }) {
+                Row(Modifier.offset(18.dp, 10.dp).size(354.dp, 54.dp).press(idle) { pages.open(Page.Find, it) }.art(R.drawable.strip).padding(start = 18.dp, end = 12.dp),
+                    Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
+                    Pic(R.drawable.search, Modifier.size(30.dp))
+                    Txt("답변과 소재 찾기", plain(16.0), Modifier.weight(1f), color = Crayon.Soft, lines = 1)
+                    LinkTag(link, idle) { pages.open(Page.Drive, it) }
+                }
+                Kongi(Modifier.offset(8.dp, 60.dp).size(168.dp, 140.dp), night, awake = idle && pages.stack.isEmpty())
+                Memo(desk, link, c, pages, idle, Modifier.offset(189.dp, 67.dp))
             }
-            Kongi(Modifier.offset(8.dp, 60.dp).size(168.dp, 140.dp), night, awake = idle && pages.stack.isEmpty())
-            Memo(desk, c, pages, idle, Modifier.offset(189.dp, 67.dp))
             Box(Modifier.offset(0.dp, 178.dp).size(390.dp, 520.dp).art(R.drawable.cab))
             val junk = desk.shelf.trash.size
             Box(Modifier.offset(146.dp, 607.dp).size(96.dp, 90.dp).semantics { contentDescription = if (junk > 0) "휴지통, ${junk}개" else "휴지통" }.press(idle) { pages.open(Page.Trash, it) }) {
@@ -210,11 +224,13 @@ private fun Stage(desk: Desk, c: Cabinet, pages: Pages) {
 
 /** 가장 가까운 마감을 적은 쪽지 */
 @Composable
-private fun Memo(desk: Desk, c: Cabinet, pages: Pages, enabled: Boolean, modifier: Modifier) {
+private fun Memo(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enabled: Boolean, modifier: Modifier) {
     val today = today()
     val near = desk.shelf.projects.filter { it.status == ProjectStatus.Writing }
         .mapNotNull { p -> Deadline.daysLeft(p.deadline, today)?.takeIf { it >= 0 }?.let { p to it } }.minByOrNull { it.second }
+    val alone = desk.shelf.projects.isEmpty() && !link.linked
     Column(modifier.size(186.dp, 114.dp).graphicsLayer { rotationZ = 1.2f }.press(enabled) {
+        if (alone) return@press pages.open(Page.Drive, it)
         c.go(Drawer.Apps, true)
         if (near != null) pages.open(Page.App(near.first.id), it) else if (desk.shelf.projects.isEmpty()) pages.open(Page.NewApp, it)
     }.art(R.drawable.memo).padding(start = 19.dp, top = 22.dp, end = 14.dp, bottom = 8.dp)) {
@@ -223,7 +239,7 @@ private fun Memo(desk: Desk, c: Cabinet, pages: Pages, enabled: Boolean, modifie
             Txt(near.first.name, plain(14.5, 1.35, 600), color = Crayon.Ink, lines = 1)
             Txt(Deadline.describe(near.first.deadline), plain(14.5, 1.35, 600), color = Crayon.Ink, lines = 1)
         } else {
-            Txt(if (desk.shelf.projects.isEmpty()) "첫 지원서를\n써 볼까요?" else "다가오는\n마감이 없어요", hand(22.0, 1.3), Modifier.padding(top = 6.dp), color = Crayon.Ink, lines = 2)
+            Txt(if (alone) "구글 드라이브로\nPC와 이을까요?" else if (desk.shelf.projects.isEmpty()) "첫 지원서를\n써 볼까요?" else "다가오는\n마감이 없어요", hand(22.0, 1.3), Modifier.padding(top = 6.dp), color = Crayon.Ink, lines = 2)
         }
     }
 }
@@ -245,7 +261,7 @@ private fun BoxScope.Head(desk: Desk, c: Cabinet, modifier: Modifier) {
 
 // ---------- 서랍 한 칸 ----------
 @Composable
-private fun BoxScope.DrawerBox(d: Drawer, desk: Desk, c: Cabinet, modifier: Modifier) {
+private fun BoxScope.DrawerBox(d: Drawer, desk: Desk, link: PcLink, c: Cabinet, modifier: Modifier) {
     val f = c.frame
     val open = c.open && c.active == d
     Box(modifier.matchParentSize()) {
@@ -256,7 +272,7 @@ private fun BoxScope.DrawerBox(d: Drawer, desk: Desk, c: Cabinet, modifier: Modi
             alpha = if (c.insideSeen(d)) 1f else 0f
             shape = TopSlice(c.insideHeight(d)); clip = true
         }.inside().then(if (open) Modifier else Modifier.clearAndSetSemantics { })) {
-            when (d) { Drawer.Apps -> AppsDrawer(desk, c, open); Drawer.Notes -> NotesDrawer(desk, c, open); Drawer.Specs -> SpecsDrawer(desk, c, open) }
+            when (d) { Drawer.Apps -> AppsDrawer(desk, link, c, open); Drawer.Notes -> NotesDrawer(desk, c, open); Drawer.Specs -> SpecsDrawer(desk, c, open) }
         }
         Front(d, c)
     }
@@ -267,7 +283,7 @@ private fun BoxScope.DrawerBox(d: Drawer, desk: Desk, c: Cabinet, modifier: Modi
 private fun Modifier.inside(): Modifier {
     val image = LocalArt.current[R.drawable.inside]
     return drawBehind {
-        drawRect(Color(0xFF2C43B4))
+        drawRect(Color(0xFF31479F))
         scale(size.width / image.width, Offset.Zero) { drawImage(image) }
     }
 }
@@ -277,12 +293,15 @@ private fun BoxScope.Front(d: Drawer, c: Cabinet) {
     val open = c.open && c.active == d
     val paper = when (d) { Drawer.Apps -> R.drawable.front_a; Drawer.Notes -> R.drawable.front_b; Drawer.Specs -> R.drawable.front_c }
     val shade = remember { Brush.verticalGradient(listOf(Color(0x00101430), Color(0x88101430))) }
-    val name = if (open) "밀어 넣기" else d.label
+    val drop = remember { Brush.verticalGradient(listOf(Color(0x40101430), Color(0x00101430))) }
+    val name = if (open) "서랍 닫기" else d.label
     Box(Modifier.align(Alignment.TopCenter).size(344.dp, (d.h * 10).dp).graphicsLayer {
         val s = c.frontScale(d)
         translationY = c.frontY(d); scaleX = s; scaleY = s; transformOrigin = TransformOrigin(.5f, 0f)
     }.drawBehind {
         translate(8.dp.toPx(), -16.dp.toPx()) { drawRect(shade, size = Size(size.width - 16.dp.toPx(), 22.dp.toPx()), alpha = c.frontShade(d)) }
+        // 같은 색 앞판 위를 지날 때 어느 것이 앞인지 보이게 그림자를 떨어뜨린다.
+        translate(12.dp.toPx(), size.height - 8.dp.toPx()) { drawRect(drop, size = Size(size.width - 24.dp.toPx(), 16.dp.toPx()), alpha = c.frontShade(d)) }
     }.semantics(mergeDescendants = true) { role = Role.Button; onClick(name) { c.go(d, !open); true } }
         .pointerInput(d) {
             awaitEachGesture {
@@ -339,7 +358,7 @@ private fun BoxScope.Notice(desk: Desk, f: Frame) {
         }
     }
     if (desk.trouble) Box(Modifier.align(Alignment.TopCenter).padding(top = with(LocalDensity.current) { f.top.toDp() } + 4.dp).width(340.dp).height(50.dp).semantics { liveRegion = LiveRegionMode.Assertive }.art(R.drawable.tag_orange), Alignment.Center) {
-        Txt("아직 저장하지 못했어요. 핸드폰의 남은 공간을 확인해 주세요", plain(13.0, 1.3, 700), color = Crayon.Ink, lines = 2)
+        Txt("아직 저장하지 못했어요. 핸드폰의 남은 공간을 확인해 주세요", plain(13.5, 1.3, 700), color = Crayon.Ink, lines = 2)
     }
 }
 

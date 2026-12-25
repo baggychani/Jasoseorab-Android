@@ -14,6 +14,9 @@ kotlin {
     compilerOptions.jvmTarget = JvmTarget.JVM_17
 }
 
+// 가짜 드라이브는 화면 시험(app)에서도 함께 쓴다.
+sourceSets.test { kotlin.srcDir("src/fake/kotlin") }
+
 dependencies {
     api(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)

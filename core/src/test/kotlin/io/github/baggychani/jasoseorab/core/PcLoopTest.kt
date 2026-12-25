@@ -31,9 +31,16 @@ class PcLoopTest {
         override fun close() { out.close(); node.waitFor() }
     }
 
-    @Test fun `어떤 순서로 고치고 이어도 PC판의 실제 코드와 글이 같아진다`() {
+    @Test fun `어떤 순서로 고치고 이어도 PC판의 실제 코드와 글이 같아진다`() = loop(cloud = false)
+
+    /** PC와 핸드폰 사이에 드라이브를 둔다. 파일은 하나씩 뒤죽박죽으로 올라오고 내려간다. */
+    @Test fun `드라이브가 파일을 늦게 뒤섞어 옮겨도 글이 같아진다`() = loop(cloud = true)
+
+    private fun loop(cloud: Boolean) {
         val path = System.getProperty("jasoseorab.pc").orEmpty()
         assumeTrue("PC판 폴더를 알려 주지 않았다", path.isNotEmpty())
+        var backward = 0
+        val skies = mutableListOf<FakeDrive>()
         repeat(30) { seed ->
             val r = Random(seed)
             val drive = File(folder.root, "s$seed").apply { mkdirs() }
@@ -46,11 +53,19 @@ class PcLoopTest {
             Pc(path, drive).use { pc ->
                 val store = Store(File(drive, "phone/data"), { now }, ZoneOffset.UTC)
                 fun mine() = store.load().projects.single { it.id == p.id }
-                fun receive() = store.receive(readFolder(pc.root))
+                val sky = if (cloud) FakeDrive().also(skies::add) else null
+                val net = sky?.let { PcDrive(Drive(it.token, it.host), File(drive, "cache")) }
+                sky?.put("Jasoseorab/jasoseorab.storage.json", """{"app":"Jasoseorab","version":1,"id":"folder-1"}""")
+                fun rise(share: Double) { sky?.upload(pc.root, "Jasoseorab") { r.nextDouble() < share } }
+                fun receive() { store.receive(net?.read(net.folders().single()) ?: readFolder(pc.root)) }
                 val late = mutableListOf<Note>()
-                fun send() { store.writeNotes().let { store.markSent(it.mapTo(HashSet(), Note::id)); late += it } }
-                fun deliver(some: List<Note>) { for (n in some) { File(pc.box, n.fileName).writeText(n.json.stringify(2)); late -= n } }
-                store.connect("folder-1"); receive()
+                fun send() {
+                    if (net == null) { store.writeNotes().let { store.markSent(it.mapTo(HashSet(), Note::id)); late += it }; return }
+                    val new = store.writeNotes()
+                    net.send(store.openNotes()) { store.markSent(setOf(it.id)) }; late += new
+                }
+                fun deliver(some: List<Note>) { for (n in some) { File(pc.box, n.fileName).writeText(sky?.at("Jasoseorab-Phone/${n.fileName}")?.text ?: n.json.stringify(2)); late -= n } }
+                rise(1.0); store.connect("folder-1"); receive()
                 val written = mutableSetOf("가", "나"); val made = mutableListOf<String>(); var n = 0
                 repeat(35) {
                     now += r.nextLong(1, 400_000)
@@ -61,7 +76,12 @@ class PcLoopTest {
                         4 -> store.load().materials.single { it.id == m.id }.let { store.save(it.edit(it.title, "폰 메모 ${n++}", it.tags + "빵$n", now)) }
                         5 -> pc.ask("do" to "material", "id" to m.id, "notes" to "PC 메모 ${n++}")
                         6 -> { deliver(late.shuffled(r).take(r.nextInt(late.size + 1))); pc.ask("do" to "take") }
-                        7 -> receive()
+                        7 -> {
+                            rise(.4)
+                            val before = mine().questions.map { it.content }
+                            receive()
+                            if (cloud) for ((a, b) in before.zip(mine().questions.map { it.content })) if (a != b && a.startsWith("폰") && b.startsWith("폰")) backward++
+                        }
                         9 -> { store.save(mine().edit(role = "핸드폰 직무 ${n++}")); send() }
                         10 -> pc.ask("do" to "role", "pid" to p.id, "text" to "PC 직무 ${n++}")
                         11 -> { // 핸드폰에서 새로 쓴 지원서
@@ -77,7 +97,7 @@ class PcLoopTest {
                         8 -> pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now")
                     }
                 }
-                repeat(4) { send(); deliver(late.toList()); pc.ask("do" to "take"); receive(); pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now"); receive() }
+                repeat(4) { send(); deliver(late.toList()); pc.ask("do" to "take"); rise(1.0); receive(); pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now"); rise(1.0); receive() }
                 assertEquals("seed $seed", obj("asks" to 0, "unread" to 0), pc.ask("do" to "state")["ok"])
                 val ours = store.load().projects.associateBy { it.id }
                 assertEquals("seed $seed", File(pc.root, "projects").list().orEmpty().filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.toSet(), ours.keys)
@@ -90,7 +110,9 @@ class PcLoopTest {
                 // PC판의 화면은 저장 전에 지난 글을 남기지만 이 시험은 저장만 하므로, PC에서 곧바로 고쳐 쓴 PC의 글은 따지지 않는다.
                 val kept = ours.values.flatMap { x -> x.questions.flatMap { q -> pc.history(x.id, q.id) + store.history(x.id, q.id).map { it.content } + q.content } }
                 assertEquals("seed $seed", emptyList<String>(), written.filter { it.startsWith("폰") }.filterNot(kept::contains))
+                skies.forEach(FakeDrive::close)
             }
         }
+        println("핸드폰의 글이 앞서 쓴 글로 돌아가 보인 횟수: $backward")
     }
 }
