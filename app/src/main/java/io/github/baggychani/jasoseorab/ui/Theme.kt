@@ -2,6 +2,9 @@ package io.github.baggychani.jasoseorab.ui
 
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.insert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -10,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -63,13 +67,28 @@ fun Txt(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Co
 
 /** 낱말 가운데에서 줄이 바뀌지 않게, 한글과 맞닿은 글자 사이에 보이지 않는 붙임 글자(U+2060)를 넣는다. 시안의 word-break: keep-all과 같다. */
 fun keepWords(text: String): String {
-    fun hangul(c: Char) = c in '가'..'힣'
     if (text.none(::hangul)) return text
-    return buildString(text.length * 2) {
-        text.forEachIndexed { i, c ->
-            if (i > 0 && !c.isWhitespace() && !text[i - 1].isWhitespace() && (hangul(c) || hangul(text[i - 1]))) append('\u2060')
-            append(c)
-        }
+    return buildString(text.length * 2) { text.forEachIndexed { i, c -> if (glued(text, i)) append(GLUE); append(c) } }
+}
+
+/** 색을 칠한 글도 낱말을 지킨다. */
+fun keepWords(text: AnnotatedString): AnnotatedString = buildAnnotatedString {
+    val at = IntArray(text.length + 1)
+    text.text.forEachIndexed { i, c -> if (glued(text.text, i)) append(GLUE); at[i] = length; append(c) }
+    at[text.length] = length
+    for (s in text.spanStyles) addStyle(s.item, at[s.start], at[s.end])
+}
+
+private const val GLUE = '\u2060'
+private fun hangul(c: Char) = c in '가'..'힣'
+/** [i]번째 글자가 앞 글자와 떨어지면 안 되는지 */
+private fun glued(text: CharSequence, i: Int) = i > 0 && !text[i].isWhitespace() && !text[i - 1].isWhitespace() && (hangul(text[i]) || hangul(text[i - 1]))
+
+/** 쓰는 칸에서도 낱말을 지킨다. 화면에만 붙임 글자를 넣고, 저장하거나 복사하는 글에는 넣지 않는다. */
+object KeepWords : OutputTransformation {
+    override fun TextFieldBuffer.transformOutput() {
+        val text = asCharSequence().toString()
+        for (i in text.length - 1 downTo 1) if (glued(text, i)) insert(i, GLUE.toString())
     }
 }
 

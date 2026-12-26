@@ -72,34 +72,36 @@ fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Upda
     is Page.AddQuestions -> AddQuestionsPage(desk, page.pid)
     is Page.EditApp -> EditAppPage(desk, page.id)
     Page.NewApp -> NewAppPage(desk)
-    is Page.Note -> NotePage(desk, page)
+    is Page.Note -> NotePage(desk, link, page)
     Page.PickKind -> PickKindPage(desk)
-    is Page.SpecCard -> SpecPage(desk, page.id)
+    is Page.SpecCard -> SpecPage(desk, link, page.id)
     Page.Trash -> TrashPage(desk)
     Page.Find -> FindPage(desk)
     Page.Tools -> ToolsPage(desk)
     Page.Drive -> DrivePage(desk, link)
     Page.Update -> UpdatePage(update)
     Page.News -> NewsPage(update)
+    is Page.Choose -> ChoosePage(desk, link, page.key)
+    is Page.Look -> LookPage(link, page)
 }
 
 // ---------- 소재 ----------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColumnScope.NotePage(desk: Desk, page: Page.Note) {
+fun ColumnScope.NotePage(desk: Desk, link: PcLink, page: Page.Note) {
     val pages = LocalPages.current
     val sheet = LocalSheet.current
     val focus = LocalFocusManager.current
     fun now() = desk.shelf.materials.find { it.id == page.id }
     val start = remember { now() ?: Material.new(System.currentTimeMillis()).withId(page.id).takeIf { page.fresh } } ?: return Gone()
     val title = rememberTextFieldState(start.title)
-    val notes = rememberTextFieldState(start.notes)
+    val notes = rememberParts(start.notes)
     val tags = rememberTextFieldState(start.tags.joinToString(" ") { "#$it" })
-    val old = start.oldFields.map { (key, label, text) -> Triple(key, label, rememberTextFieldState(text)) }
+    val old = start.oldFields.map { (key, label, text) -> Triple(key, label, rememberParts(text)) }
     val typing = WindowInsets.isImeVisible
-    OnEdit(title, notes, tags, *old.map { it.third }.toTypedArray()) {
+    OnEdit(title, tags, *(notes.states + old.flatMap { it.third.states }).toTypedArray()) {
         // 첫 글자를 쓰는 순간 서랍에 넣는다. 그 뒤로는 쓰는 대로 저장된다.
-        val next = (now() ?: start).edit(title.text.toString(), notes.text.toString(), readTags(tags.text.toString()), System.currentTimeMillis(), old.associate { it.first to it.third.text.toString() })
+        val next = (now() ?: start).edit(title.text.toString(), notes.text, readTags(tags.text.toString()), System.currentTimeMillis(), old.associate { it.first to it.third.text })
         if (now() != null || !next.isBlank) desk.put(next)
     }
     DisposableEffect(Unit) { onDispose { now()?.let(desk::tidy) } }
@@ -109,12 +111,12 @@ fun ColumnScope.NotePage(desk: Desk, page: Page.Note) {
         else Paper(title, "제목 붙이기", hand(27.0), Modifier.fillMaxWidth().semantics { heading() }, label = "제목", single = true)
     }
     // 종이의 빈 곳 어디를 눌러도 이어 쓸 수 있게, 쓰는 칸이 남은 자리를 모두 차지한다.
-    if (old.isEmpty()) Paper(notes, "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.weight(1f).fillMaxWidth().focusRequester(body), label = "소재 글", padding = PaddingValues(horizontal = 26.dp))
+    if (old.isEmpty() && notes.plain) Paper(notes.states[0], "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.weight(1f).fillMaxWidth().focusRequester(body), label = "소재 글", padding = PaddingValues(horizontal = 26.dp))
     else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
-        Paper(notes, "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(body), label = "소재 글")
+        PartsPaper(notes, link, "mat_${page.id}", "한 줄만 적어도 돼요", plain(17.0, 1.75), "소재 글", if (notes.plain) Modifier.heightIn(min = 120.dp).focusRequester(body) else Modifier)
         for ((_, label, state) in old) {
             Txt(label, hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = Crayon.Blue)
-            Paper(state, "비어 있음", plain(16.0, 1.7), Modifier.fillMaxWidth(), label = label)
+            PartsPaper(state, link, "mat_${page.id}", "비어 있음", plain(16.0, 1.7), label)
         }
     }
     if (!typing || !page.fresh) Paper(tags, "#태그", plain(14.5, 1.4, 600), Modifier.fillMaxWidth(), label = "태그", single = true, padding = PaddingValues(horizontal = 26.dp, vertical = 8.dp))
@@ -150,7 +152,7 @@ fun ColumnScope.PickKindPage(desk: Desk) {
 }
 
 @Composable
-fun ColumnScope.SpecPage(desk: Desk, id: String) {
+fun ColumnScope.SpecPage(desk: Desk, link: PcLink, id: String) {
     val pages = LocalPages.current
     val context = LocalContext.current
     fun now() = desk.shelf.specs.find { it.id == id }
@@ -189,6 +191,11 @@ fun ColumnScope.SpecPage(desk: Desk, id: String) {
         }
         Txt("메모", hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = Crayon.Blue)
         Paper(notes, kind.notes, plain(16.0, 1.6), Modifier.fillMaxWidth().heightIn(min = 80.dp), label = "메모")
+        val files = link.files["spec_$id"].orEmpty()
+        if (files.isNotEmpty()) {
+            Txt("증빙 파일", hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = Crayon.Blue)
+            for (file in files) FileRow(file.name, sizeOf(file.size)) { pages.open(Page.Look("spec_$id", file.name), it) }
+        }
     }
     Acts {
         Btn("버리기") { if (now()?.isBlank != false) pages.close() else pages.toss { desk.toss(TrashKind.Spec, id) } }

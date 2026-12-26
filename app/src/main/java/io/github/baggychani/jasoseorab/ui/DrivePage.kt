@@ -116,7 +116,10 @@ fun ColumnScope.DrivePage(desk: Desk, link: PcLink) {
         }
         if (link.linked) {
             val s = link.standing
-            if (s.choosing.isNotEmpty()) Told("PC에서 고를 글 ${s.choosing.size}개", "핸드폰과 PC에서 서로 다르게 고친 글이에요. PC 자소서랍을 열면 두 글을 나란히 보고 고를 수 있어요. 그때까지 둘 다 그대로 있어요.", s.choosing)
+            if (s.choosing.isNotEmpty()) {
+                Told("고를 글 ${s.choosing.size}개", "핸드폰과 PC에서 서로 다르게 고친 글이에요. 눌러서 두 글을 보고 골라 주세요. PC에서 골라도 돼요. 그때까지 둘 다 그대로 있어요.", emptyList())
+                for (ask in s.choosing) StripButton(ask.name, hint = listOf(ask.question, ask.label).filter(String::isNotBlank).joinToString(" · "), enabled = doing == null) { pages.open(Page.Choose(ask.key), it) }
+            }
             if (s.unsent.isNotEmpty()) Told("아직 올리지 못한 글 ${s.unsent.size}개", "핸드폰에 저장돼 있고, 인터넷이 되면 올라가요.", s.unsent)
             if (s.waiting.isNotEmpty()) Told("PC로 가는 글 ${s.waiting.size}개", if (link.pcListens) "드라이브에 올렸어요. PC에서 자소서랍을 열면 나타나요." else "드라이브에 올려 두었어요. PC 자소서랍을 1.5.0 이상으로 업데이트하고 열면 나타나요.", s.waiting)
             var sure by remember { mutableStateOf(false) }
@@ -131,5 +134,5 @@ fun ColumnScope.DrivePage(desk: Desk, link: PcLink) {
 private fun Told(title: String, text: String, names: List<String>) = Column(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(4.dp)) {
     Txt(title, hand(20.0))
     Txt(text, plain(15.0))
-    Txt(names.take(8).joinToString("\n") { "• $it" } + if (names.size > 8) "\n• 그 밖의 ${names.size - 8}개" else "", plain(15.0, weight = 600), color = Crayon.Blue)
+    if (names.isNotEmpty()) Txt(names.take(8).joinToString("\n") { "• $it" } + if (names.size > 8) "\n• 그 밖의 ${names.size - 8}개" else "", plain(15.0, weight = 600), color = Crayon.Blue)
 }

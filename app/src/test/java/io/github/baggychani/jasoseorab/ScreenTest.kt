@@ -27,12 +27,18 @@ import io.github.baggychani.jasoseorab.core.FakeDrive
 import io.github.baggychani.jasoseorab.core.FakeHub
 import io.github.baggychani.jasoseorab.core.Limit
 import io.github.baggychani.jasoseorab.core.LimitUnit
+import io.github.baggychani.jasoseorab.core.Material
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.Question
 import io.github.baggychani.jasoseorab.core.Shelf
 import io.github.baggychani.jasoseorab.core.Store
 import io.github.baggychani.jasoseorab.core.Updates
 import io.github.baggychani.jasoseorab.core.stringify
+import io.github.baggychani.jasoseorab.core.Spec
+import io.github.baggychani.jasoseorab.core.SpecKind
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -225,6 +231,50 @@ class ScreenTest {
         tap("연결 끊기"); tap("한 번 더 누르면 연결을 끊어요"); idle()
         rule.onNodeWithText("구글 계정으로 잇기").assertExists()
         assertEquals(1, saved().projects.size)
+    }
+
+    @Test fun `사진과 증빙 파일을 보고, 다르게 고친 글을 고르고, 마감 알림을 누른다`() = FakeDrive().use { drive ->
+        val limit = Limit(LimitUnit.Chars, max = 700)
+        val p = Project.new("구름빵집", "제빵", "${java.time.LocalDate.now().plusDays(5)}T18:00", limit, listOf(Question.new("지원 동기", limit).write("동네 빵집에서 반죽을 배웠습니다. 새벽마다 식빵을 구웠습니다.", 1)))
+        val m = Material.new(1).edit("식빵 백 번", "새벽마다 구운 식빵이에요.\n[[사진: 식빵.png|70%]]\n[[파일: 레시피.pdf]]", listOf("끈기"), 1)
+        val c = Spec.new(SpecKind.Cert, 1).edit(mapOf("name" to "제빵기능사"), 1)
+        fun put(p: Project) = drive.put("Jasoseorab/projects/${p.id}.json", p.json.stringify(2))
+        drive.put("Jasoseorab/jasoseorab.storage.json", """{"app":"Jasoseorab","version":1,"id":"folder-1"}"""); put(p)
+        drive.put("Jasoseorab/materials.json", "[${m.json.stringify()}]"); drive.put("Jasoseorab/specs.json", "[${c.json.stringify()}]")
+        val picture = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFE2B472.toInt()); android.graphics.Canvas(this).drawCircle(300f, 200f, 120f, android.graphics.Paint().apply { color = 0xFFB3400A.toInt() }) }
+        val png = java.io.ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        drive.put("Jasoseorab/files/mat_${m.id}/식빵.png", png); drive.put("Jasoseorab/files/spec_${c.id}/자격증 사본.png", png)
+        app.link.login = FakeLogin(drive); app.link.host = drive.host
+        fun until(what: String, done: () -> Boolean) { for (n in 1..1500) { shadowOf(Looper.getMainLooper()).idle(); rule.waitForIdle(); if (done()) return; Thread.sleep(10) }; error("기다려도 오지 않음: $what, ${app.link.doing}, ${app.link.trouble}") }
+        fun idle() = until("맞추기") { app.link.doing == null && !app.desk.receiving }
+        fun back() { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
+        fun seen(name: String) = rule.onAllNodesWithContentDescription(name).fetchSemanticsNodes().isNotEmpty()
+        tap("PC와 잇기"); tap("구글 계정으로 잇기"); idle(); tap("닫기")
+
+        tap("소재 창고"); rule.onNodeWithText("식빵 백 번").performClick(); until("사진") { seen("식빵.png") }; shot("20-사진이 든 소재")
+        rule.onNodeWithContentDescription("식빵.png").performClick(); until("크게 보기") { rule.onAllNodesWithText("다른 앱으로 열기").fetchSemanticsNodes().isNotEmpty() && rule.onAllNodesWithContentDescription("식빵.png").fetchSemanticsNodes().size == 1 }
+        shot("21-사진 크게 보기"); tap("닫기"); back(); back()
+        assertEquals(m.notes, saved().materials.single().notes)
+        tap("자격·스펙"); rule.onNodeWithText("제빵기능사").performClick(); rule.onNodeWithText("자격증 사본.png").performScrollTo(); shot("22-증빙 파일"); back(); back()
+
+        // 핸드폰에서 고친 칸이 PC에서도 바뀌면 두 글을 보고 고른다.
+        rule.runOnUiThread { app.desk.put(p.id, p.questions[0].write("동네 빵집에서 반죽을 배웠습니다. 핸드폰에서 이렇게 고쳤습니다.", 5)); app.link.sync() }; idle(); until("올리기") { drive.within("Jasoseorab-Phone").isNotEmpty() }
+        put(p.replace(p.questions[0].write("동네 빵집에서 반죽을 배웠습니다. PC에서는 다르게 고쳤습니다.", 6)))
+        rule.runOnUiThread { app.link.sync() }; until("고를 글") { app.link.doing == null && app.link.standing.choosing.isNotEmpty() }
+        tap("고를 글 1"); shot("23-고를 글이 있을 때"); tap("구름빵집"); shot("24-두 글을 보고 고르기")
+        tap("PC 글로"); until("고르기") { app.link.standing.choosing.isEmpty() && app.link.doing == null }
+        assertEquals("동네 빵집에서 반죽을 배웠습니다. PC에서는 다르게 고쳤습니다.", saved().projects.single().questions[0].content)
+        back()
+
+        // 이틀 뒤 아침이 되면 마감 3일 전이라고 알린다. 누르면 그 지원서가 펼쳐진다.
+        val board = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        val morning = java.time.LocalDate.now().plusDays(2).atTime(9, 5)
+        rule.runOnUiThread { app.bell.tick(); app.bell.tick(morning); app.bell.tick(morning) }
+        val note = board.allNotifications.single()
+        assertEquals("구름빵집, 3일 뒤 마감이에요", note.extras.getString("android.title"))
+        rule.runOnUiThread { app.bell.opening = shadowOf(note.contentIntent).savedIntent.getStringExtra(Bell.OPEN) }
+        rule.waitForIdle(); rule.onNodeWithText("이 지원서 버리기").assertExists()
+        tap("정보 고치기"); shot("25-마감 알림 줄")
     }
 
     private class FakeLogin(val drive: FakeDrive) : Login {

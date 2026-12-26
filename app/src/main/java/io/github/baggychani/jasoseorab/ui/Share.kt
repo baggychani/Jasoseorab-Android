@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -41,4 +44,4 @@ fun marked(text: String, query: String): AnnotatedString = buildAnnotatedString 
 
 @Composable
 fun Txt(text: AnnotatedString, style: TextStyle, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE) =
-    BasicText(text, modifier, style.copy(color = LocalInk.current), overflow = TextOverflow.Ellipsis, maxLines = lines)
+    BasicText(remember(text) { keepWords(text) }, modifier.clearAndSetSemantics { this.text = text }, style.copy(color = LocalInk.current), overflow = TextOverflow.Ellipsis, maxLines = lines)

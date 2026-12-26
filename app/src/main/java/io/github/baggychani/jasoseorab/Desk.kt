@@ -3,6 +3,7 @@ package io.github.baggychani.jasoseorab
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.baggychani.jasoseorab.core.Ask
 import io.github.baggychani.jasoseorab.core.ImportResult
 import io.github.baggychani.jasoseorab.core.Material
 import io.github.baggychani.jasoseorab.core.Note
@@ -136,6 +137,7 @@ class Desk(
         val at = p.questions.indexOfFirst { it.id == qid }.takeIf { it >= 0 } ?: return
         val gone = p.questions[at]
         put(p.withQuestions(p.questions.filterNot { it.id == qid }))
+        later("drop/$pid/$qid") { store.drop(pid, qid) } // PC에서도 빼도록 적어 둔다.
         toast = Toast("문항을 뺐어요") {
             project(pid)?.let { now -> if (now.question(qid) == null) put(now.withQuestions(now.questions.toMutableList().apply { add(at.coerceAtMost(size), gone) })) }
         }
@@ -210,6 +212,14 @@ class Desk(
     suspend fun connect(folderId: String) = withContext(disk) { store.connect(folderId) }
     suspend fun disconnect() = withContext(disk) { store.disconnect() }
     suspend fun standing() = withContext(disk) { store.standing() }
+
+    /** PC와 핸드폰에서 다르게 고친 글 가운데 하나를 고른다. 보여 준 뒤에 글이 바뀌었으면 고르지 않는다. */
+    suspend fun choose(ask: Ask, phone: Boolean) {
+        flush()
+        val done = runCatching { withContext(NonCancellable + disk) { store.choose(ask, phone) } }.getOrDefault(false)
+        runCatching { reload() }
+        toast = Toast(if (done) "고른 글로 맞췄어요" else "그사이에 글이 바뀌었어요. 다시 봐 주세요")
+    }
 
     /** 쓰던 글을 모두 저장하고 PC의 글을 넣는다. 고치는 종이가 펼쳐져 있으면 넣지 않고 null을 돌려준다. */
     suspend fun receive(copy: PcCopy, editing: () -> Boolean): ImportResult? {

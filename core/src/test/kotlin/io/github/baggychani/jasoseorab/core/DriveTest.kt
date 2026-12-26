@@ -173,7 +173,7 @@ class DriveTest {
         send(); store.standing().let { assertTrue(it.unsent.isEmpty()); assertEquals(listOf("구름빵집"), it.waiting) }
         assertFalse(pc.read(pc.folders().single())!!.takesNotes)
         put(bakery.replace(bakery.questions[0].write("PC에서도 고친 답변", now))); handled(store.openNotes(), result = "kept"); receive()
-        store.standing().let { assertTrue(it.waiting.isEmpty()); assertEquals(listOf("구름빵집"), it.choosing) }
+        store.standing().let { assertTrue(it.waiting.isEmpty()); assertEquals(listOf("구름빵집"), it.choosing.map { it.name }) }
         assertEquals("핸드폰에서 고친 답변", mine().questions[0].content)
         assertTrue(pc.read(pc.folders().single())!!.takesNotes)
     }

@@ -142,7 +142,7 @@ fun Paper(
 ) {
     val ink = LocalInk.current
     BasicTextField(
-        state, modifier.semantics { contentDescription = label }, textStyle = style.copy(color = ink), keyboardOptions = keyboard, inputTransformation = input,
+        state, modifier.semantics { contentDescription = label }, textStyle = style.copy(color = ink), keyboardOptions = keyboard, inputTransformation = input, outputTransformation = if (single) null else KeepWords,
         lineLimits = if (single) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(), cursorBrush = SolidColor(if (ink == Crayon.Ink) Crayon.Blue else ink),
         decorator = { field ->
             Box(Modifier.padding(padding)) {

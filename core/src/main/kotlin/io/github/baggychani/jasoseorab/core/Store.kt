@@ -2,6 +2,7 @@ package io.github.baggychani.jasoseorab.core
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.io.FileOutputStream
@@ -39,7 +40,7 @@ data class TrashItem(val kind: TrashKind, val key: String, val json: JsonObject,
 }
 
 /** PC와 어디까지 주고받았는지. 글의 이름으로 적는다. */
-class Standing(val unsent: List<String> = emptyList(), val waiting: List<String> = emptyList(), val choosing: List<String> = emptyList())
+class Standing(val unsent: List<String> = emptyList(), val waiting: List<String> = emptyList(), val choosing: List<Ask> = emptyList())
 
 /** 지난 글 한 장 */
 data class Snapshot(val id: String, val at: Long, val type: String, val label: String, val content: String)
@@ -132,7 +133,25 @@ class Store(
         return saved
     }
 
-    fun deleteProject(id: String): TrashItem {
+    /** 휴지통에 넣는다. PC와 이어져 있으면 PC에서도 휴지통으로 간다. */
+    fun deleteProject(id: String): TrashItem { toss(PROJECT, id, baseProject(id)); return trashProject(id) }
+
+    /** PC도 아는 글이면, 버렸다는 표시를 먼저 적는다. 그냥 없어진 글과 가려야 잘못 버리는 일이 없다. */
+    private fun toss(type: String, id: String, base: JsonObject?) {
+        if (private(id) || !isSafeId(id)) return
+        val link = link(type, id) ?: Link(base)
+        // 버렸다고 이미 알린 글을 꺼냈다가 도로 넣는 것이면 PC에는 달라질 것이 없다.
+        if (link.told != null && link.gone.isEmpty()) writeJson(linkFile(type, id), link.copy(gone = HERE).toJson())
+    }
+
+    /** 문항을 뺐다고 적는다. 문항이 빠진 지원서는 따로 저장한다. 다시 넣은 문항은 알리지 않는다. */
+    fun drop(pid: String, qid: String) {
+        if (private(pid) || !isSafeId(pid)) return
+        val link = link(PROJECT, pid) ?: Link(baseProject(pid))
+        if (link.told?.objects("questions").orEmpty().any { it.text("id") == qid }) writeJson(linkFile(PROJECT, pid), link.copy(dropped = link.dropped + (qid to HERE)).toJson())
+    }
+
+    private fun trashProject(id: String): TrashItem {
         val project = readProject(id) ?: error("없는 지원서")
         val file = File(trashDir, "project-$id-${stamp()}.json")
         trashDir.mkdirs()
@@ -143,12 +162,14 @@ class Store(
     // ---------- 소재와 스펙 ----------
     fun save(material: Material) = saveItem(MATERIALS, material.json)
     fun save(spec: Spec) = saveItem(SPECS, spec.json)
-    fun deleteMaterial(id: String) = deleteItem(MATERIALS, id)
-    fun deleteSpec(id: String) = deleteItem(SPECS, id)
+    fun deleteMaterial(id: String) = toss(MATERIALS, id).let { deleteItem(MATERIALS, id) }
+    fun deleteSpec(id: String) = toss(SPECS, id).let { deleteItem(SPECS, id) }
+    private fun toss(list: ListFile, id: String) = toss(list.item, id, baseList(list)[id])
 
-    /** 아무것도 쓰지 않고 닫은 새 메모. 휴지통에도 남기지 않는다. */
-    fun discard(material: Material) { if (material.isBlank) writeList(MATERIALS, readList(MATERIALS).filterNot { it.text("id") == material.id }) }
-    fun discard(spec: Spec) { if (spec.isBlank) writeList(SPECS, readList(SPECS).filterNot { it.text("id") == spec.id }) }
+    /** 아무것도 쓰지 않고 닫은 새 메모. 휴지통에도 남기지 않는다. PC에도 있던 것이면 PC에서는 휴지통으로 간다. */
+    fun discard(material: Material) { if (material.isBlank) discard(MATERIALS, material.id) }
+    fun discard(spec: Spec) { if (spec.isBlank) discard(SPECS, spec.id) }
+    private fun discard(list: ListFile, id: String) { toss(list, id); writeList(list, readList(list).filterNot { it.text("id") == id }) }
 
     private fun saveItem(list: ListFile, item: JsonObject) {
         require(item.text("id").isNotEmpty())
@@ -179,6 +200,7 @@ class Store(
         val projects = trashDir.listFiles().orEmpty().mapNotNull { f ->
             if (!TRASH_PROJECT.matches(f.name)) return@mapNotNull null
             (parse(f.readBytes()) as? JsonObject)?.let { TrashItem(TrashKind.Project, f.name, it, stampTime(f.name)) }
+                ?.takeUnless { readProject(it.id)?.json?.projectContent() == it.json.projectContent() } // 서랍에 똑같은 글이 있다.
         }
         val items = LISTS.flatMap { list ->
             val live = readList(list).mapTo(HashSet()) { it.text("id") }
@@ -304,7 +326,7 @@ class Store(
     }
     private fun saveLink(type: String, id: String, link: Link, pc: JsonObject?) {
         // 알린 모습이 PC의 글과 같고 기다리는 쪽지도 없으면 따로 적어 둘 것이 없다.
-        if (link.notes.isEmpty() && (link.told == null || (pc != null && changes(type, pc, link.told).isEmpty()))) linkFile(type, id).delete()
+        if (link.notes.isEmpty() && link.gone.isEmpty() && link.back.isEmpty() && link.dropped.isEmpty() && (link.told == null || (pc != null && changes(type, pc, link.told).isEmpty()))) linkFile(type, id).delete()
         else writeJson(linkFile(type, id), link.toJson())
     }
 
@@ -320,16 +342,53 @@ class Store(
         fun write(type: String, mine: JsonObject, base: JsonObject?) {
             val id = mine.text("id")
             if (private(id) || !isSafeId(id)) return
-            val link = link(type, id) ?: Link(base)
+            val was = link(type, id) ?: Link(base)
+            var link = was
+            if (link.gone.isNotEmpty()) {
+                // 버렸다고 알린 뒤에 도로 꺼냈다. 알리기 전이었으면 없던 일이다.
+                if (link.gone != HERE) link = link.add(listOf(Change("$type.restore", idsOf(type, id), JsonNull, link.told ?: mine)), link.told ?: mine, to, clock()).let { it.copy(back = it.notes.last().id) }
+                link = link.copy(gone = "")
+            }
+            link = tellDropped(link, id, mine, to)
             val changes = changes(type, link.told, mine)
-            if (changes.isNotEmpty()) writeJson(linkFile(type, id), link.add(changes, mine, to, clock()).toJson())
+            if (changes.isNotEmpty()) link = link.add(changes, mine, to, clock())
+            if (link !== was) writeJson(linkFile(type, id), link.toJson())
         }
         for (file in projectFiles()) readProject(file.nameWithoutExtension)?.let { write(PROJECT, it.json, baseProject(it.id)) }
         for (list in LISTS) {
             val base = baseList(list)
             for (item in readList(list)) if (item.text("id") in base || !list.isBlank(item)) write(list.item, item, base[item.text("id")])
         }
+        for ((type, id, link) in linkList()) {
+            if (link.gone != HERE || private(id) || (if (type == PROJECT) projectFile(id).exists() else readList(LISTS.first { it.item == type }).any { it.text("id") == id })) continue
+            // 버리기 직전에 고친 것까지 알리고 나서 버린다. PC의 휴지통에도 마지막 글이 남는다.
+            val told = link.told ?: continue
+            val last = trash().find { it.kind == kindOf(type) && it.id == id }?.json ?: told
+            val left = tellDropped(link, id, last, to).let { it.add(changes(type, it.told, last), last, to, clock()) }.add(listOf(Change("$type.trash", idsOf(type, id), last, JsonNull)), last, to, clock())
+            writeJson(linkFile(type, id), left.copy(gone = left.notes.last().id).toJson())
+        }
         return links().flatMap { link -> link.notes.filter { it.id !in link.sent } }.sortedBy { it.at }
+    }
+
+    /** 핸드폰에서 뺀 문항을 쪽지로 적는다. 도로 넣은 문항은 뺐다는 표시를 지운다. */
+    private fun tellDropped(from: Link, id: String, mine: JsonObject, to: Connection): Link {
+        var link = from
+        val here = mine.objects("questions").mapTo(HashSet()) { it.text("id") }
+        for ((qid, mark) in from.dropped) {
+            val told = link.told?.objects("questions").orEmpty()
+            val question = told.find { it.text("id") == qid }
+            if (qid in here || (mark == HERE && question == null)) { link = link.copy(dropped = link.dropped - qid); continue }
+            if (mark != HERE) continue
+            link = link.add(listOf(Change("question.trash", idsOf(PROJECT, id) + ("questionId" to qid), question!!, JsonNull)), link.told!!.with("questions" to told.filterNot { it === question }), to, clock())
+                .let { it.copy(dropped = it.dropped + (qid to it.notes.last().id)) }
+        }
+        return link
+    }
+
+    private fun kindOf(type: String) = if (type == PROJECT) TrashKind.Project else LISTS.first { it.item == type }.kind
+    private fun typeOf(kind: TrashKind) = if (kind == TrashKind.Project) PROJECT else LISTS.first { it.kind == kind }.item
+    private fun linkList() = notesDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
+        (readJson(f) as? JsonObject)?.let { Triple(f.name.substringBefore('-'), f.nameWithoutExtension.substringAfter('-'), Link.from(it)) }
     }
 
     private fun links() = notesDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { readJson(it) as? JsonObject }.map(Link::from)
@@ -339,14 +398,115 @@ class Store(
 
     /** PC와 어디까지 주고받았는지. 아직 올리지 못한 글, 올렸지만 PC에 들어가지 않은 글, PC에서 고르기를 기다리는 글의 이름이다. */
     fun standing(): Standing {
-        val names = load().let { s -> s.projects.associate { it.id to it.name } + s.materials.associate { it.id to it.name } + s.specs.associate { it.id to it.name } }
-        fun names(pick: (Link) -> Boolean) = notesDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().filter { f -> (readJson(f) as? JsonObject)?.let { pick(Link.from(it)) } == true }
-            .mapNotNull { names[it.nameWithoutExtension.substringAfter('-')] }
+        val shelf = load()
+        val asks = asks(shelf)
+        val names = shelf.projects.associate { it.id to it.name } + shelf.materials.associate { it.id to it.name } + shelf.specs.associate { it.id to it.name }
+        val links = linkList()
+        fun names(pick: (String, Link) -> Boolean) = links.filter { (_, id, link) -> pick(id, link) }
+            .mapNotNull { (type, id, link) -> names[id] ?: link.told?.let { nameOf(type, it) } }
         return Standing(
-            unsent = names { link -> link.notes.any { it.id !in link.sent } },
-            waiting = names { link -> link.choosing.isEmpty() && link.notes.isNotEmpty() && link.notes.all { it.id in link.sent } },
-            choosing = names { link -> link.choosing.isNotEmpty() },
+            unsent = names { _, link -> link.notes.any { it.id !in link.sent } },
+            waiting = names { id, link -> asks.none { it.id == id } && link.notes.isNotEmpty() && link.notes.all { it.id in link.sent } },
+            choosing = asks,
         )
+    }
+
+    private fun nameOf(type: String, json: JsonObject) = if (type == PROJECT) Project(json).name else LISTS.first { it.item == type }.nameOf(json)
+
+    // ---------- 고르기 ----------
+    /** PC와 핸드폰에서 다르게 고친 칸. PC가 꺼져 있어도, 마지막으로 본 PC의 글과 견주어 미리 알려 준다. */
+    private fun asks(shelf: Shelf): List<Ask> {
+        if (connection == null) return emptyList()
+        val lists = LISTS.associateWith(::baseList)
+        return linkList().flatMap { (type, id, link) ->
+            val mine = when (type) {
+                PROJECT -> shelf.projects.find { it.id == id }?.json
+                MATERIALS.item -> shelf.materials.find { it.id == id }?.json
+                else -> shelf.specs.find { it.id == id }?.json
+            } ?: return@flatMap emptyList()
+            val theirs = if (type == PROJECT) baseProject(id) else lists.getValue(LISTS.first { it.item == type })[id]
+            if (link.notes.isEmpty()) return@flatMap emptyList()
+            fun JsonObject.part(qid: String) = if (qid.isEmpty()) this else objects("questions").find { it.text("id") == qid }
+            fun gone(qid: String, lost: List<Pair<String, String>>) = Ask(kindOf(type), id, qid, "", nameOf(type, mine), mine.part(qid)?.text("title").takeIf { qid.isNotEmpty() }.orEmpty(), JsonNull,
+                json(lost.mapNotNull { (q, field) -> mine.part(q)?.text(field)?.trim()?.ifEmpty { null } }.joinToString("\n\n")), Ask.Reason.Gone)
+            if (link.missing) return@flatMap link.lost.let { if (it.isEmpty()) emptyList() else listOf(gone("", it)) }
+            if (theirs == null) return@flatMap emptyList()
+            val order = mine.objects("questions").map { it.text("id") }
+            link.notes.mapTo(LinkedHashSet()) { it.question }.sortedBy(order::indexOf).flatMap inside@{ qid ->
+                val a = mine.part(qid) ?: return@inside emptyList()
+                val b = theirs.part(qid) ?: return@inside emptyList()
+                fun ask(field: String, reason: Ask.Reason) = Ask(kindOf(type), id, qid, field, nameOf(type, mine), a.text("title").takeIf { qid.isNotEmpty() }.orEmpty(),
+                    b[field] ?: JsonNull, a[field] ?: JsonNull, reason, if (type == SPECS.item) Spec(a).kind else null)
+                val fields = link.notes.filter { it.question == qid }.flatMap { it.after.keys }.distinct()
+                    .filterNot { it.endsWith("Rich") || it == "pinned" || (qid.isNotEmpty() && it == "status") }
+                val open = fields.mapNotNull { field -> link.asks(qid, field, b[field] ?: JsonNull)?.let { field to it } }
+                if (open.any { it.second == "gone" }) return@inside listOf(gone(qid, link.lost.filter { it.first == qid }))
+                open.filterNot { (field) -> same(a[field], b[field]) }.map { (field, why) ->
+                    ask(field, when { qid.isNotEmpty() && field in LOCKED && Project(theirs).status.isSubmitted -> Ask.Reason.Submitted; why == "photo" -> Ask.Reason.Photo; else -> Ask.Reason.Both })
+                }
+            }
+        }.sortedByDescending { it.kind == TrashKind.Project }
+    }
+
+    /**
+     * 어느 글로 할지 고른다. 고르지 않은 글도 지난 글이나 휴지통에 남는다.
+     * 그 사이에 글이 바뀌어 [ask]가 보여 준 것과 다르면 아무것도 하지 않고 거짓을 돌려준다.
+     */
+    fun choose(ask: Ask, phone: Boolean): Boolean {
+        val to = connection ?: return false
+        writeNotes()
+        val now = asks(load()).find { it.key == ask.key && same(it.pc, ask.pc) && same(it.phone, ask.phone) && it.reason == ask.reason } ?: return false
+        val type = typeOf(ask.kind)
+        var link = link(type, ask.id) ?: return false
+        val qid = ask.questionId
+        val ids = idsOf(type, ask.id) + if (qid.isEmpty()) emptyList() else listOf("questionId" to qid)
+        val list = LISTS.find { it.item == type }
+        val mine = (if (list == null) readProject(ask.id)?.json else readList(list).find { it.text("id") == ask.id }) ?: return false
+        fun JsonObject.part(q: String = qid) = if (q.isEmpty()) this else objects("questions").find { it.text("id") == q }
+        fun JsonObject.put(part: JsonObject) = if (qid.isEmpty()) part else with("questions" to objects("questions").map { if (it.text("id") == qid) part else it })
+        val a = mine.part() ?: return false
+        fun pick(field: String, pc: JsonElement?, q: String = qid) = Change("${if (q.isEmpty()) type else "question"}.choose", idsOf(type, ask.id) + if (q.isEmpty()) emptyList() else listOf("questionId" to q),
+            pc ?: JsonNull, mine.part(q)?.get(field) ?: JsonNull, listOf("of" to link.notes.lastOrNull { it.question == q && it.what != "choose" && field in it.after }?.id,
+                "field" to field, "use" to if (phone) "phone" else "now", "rich" to mine.part(q)?.get(field + "Rich")))
+
+        if (now.reason == Ask.Reason.Gone) {
+            when {
+                // 버리면 PC에서도 더 묻지 않는다.
+                !phone && qid.isNotEmpty() -> { drop(ask.id, qid); save(Project(mine).let { p -> p.withQuestions(p.questions.filterNot { it.id == qid }) }) }
+                !phone -> if (list == null) deleteProject(ask.id) else { toss(list, ask.id); deleteItem(list, ask.id) }
+                // PC에서 뺀 문항을 핸드폰의 글로 다시 넣는다.
+                qid.isNotEmpty() -> writeJson(linkFile(type, ask.id), link.copy(told = link.told?.let { t -> t.with("questions" to t.objects("questions").filterNot { it.text("id") == qid }) }).toJson())
+                // PC의 휴지통에서 꺼내고, 핸드폰에서 고친 칸은 핸드폰의 글로 바꾼다.
+                else -> {
+                    val seen = (if (list == null) baseProject(ask.id) else baseList(list)[ask.id]) ?: mine
+                    val fields = link.notes.filter { it.what == "content" || it.what == "update" }.flatMap { n -> (link.choosing[n.id] ?: n.after.keys).filterNot { it.endsWith("Rich") }.map { n.question to it } }
+                        .distinct().filter { (q, _) -> mine.part(q) != null }
+                    link = link.add(listOf(Change("$type.restore", ids, JsonNull, link.told ?: mine)) + fields.map { (q, field) -> pick(field, seen.part(q)?.get(field), q) }, link.told ?: mine, to, clock())
+                    writeJson(linkFile(type, ask.id), link.copy(back = link.notes.last { it.what == "restore" }.id).toJson())
+                }
+            }
+            writeNotes()
+            return true
+        }
+        if (phone) {
+            link = link.add(listOf(pick(ask.field, now.pc)), link.told ?: mine, to, clock())
+        } else {
+            val seen = ((if (list == null) baseProject(ask.id) else baseList(list)[ask.id]) ?: return false).part() ?: return false
+            // 글과 짝인 칸(서식, 첨삭)도 함께 PC의 것으로 바꾼다.
+            fun JsonObject.follow() = JsonObject(LinkedHashMap(this).also { out -> for (k in listOf(ask.field) + FOLLOWS[ask.field].orEmpty()) seen[k]?.let { v -> out[k] = v } ?: out.remove(k) })
+            // 저장을 먼저 한다. 도중에 꺼지면 다시 묻는다.
+            if (list == null) {
+                if (ask.field == "content") keep(ask.id, qid, a.text("content"), "guard", "PC 글로 바꾸기 직전 핸드폰의 글") else archive(Project(mine), "conflict-mine", "PC 글로 바꾸기 직전 핸드폰의 글")
+                save(Project(mine.put(a.follow())))
+            } else {
+                appendLine(File(trashDir, list.trash), obj("t" to clock(), list.item to list.copy(a, "핸드폰에서 고친 것", clock())).stringify())
+                saveItem(list, a.follow())
+            }
+            link = link.add(listOf(pick(ask.field, now.pc)), link.told?.let { t -> t.part()?.let { t.put(it.follow()) } } ?: mine, to, clock())
+        }
+        writeJson(linkFile(type, ask.id), link.toJson())
+        writeNotes()
+        return true
     }
 
     /** 이 쪽지들은 올렸다. PC판이 처리했다고 알려 줄 때까지는 핸드폰에도 그대로 둔다. */
@@ -384,33 +544,52 @@ class Store(
         // 고친 글을 먼저 쪽지로 적어, 합친 뒤에도 무엇을 고쳤는지 잃지 않는다.
         if (connected) writeNotes()
         val baseIds = if (fromPc) File(importBase, "projects").list().orEmpty().map { it.removeSuffix(".json") }.filter(::isSafeId) else emptyList()
-        val raw = baseIds.associateWith(::baseProject)
+        // 핸드폰에서 버렸거나 방금 되돌린 글은 PC에 잠시 없는 것이 당연하다. PC에서 버린 것으로 잘못 알지 않게 기준에서 뺀다.
+        // 되돌렸다는 말을 PC가 받고 하루가 지나도 보이지 않으면, PC에서 다시 버린 것이다.
+        fun late(link: Link) = pc.handled[link.back]?.let { clock() - it.at > DAY_LONG } == true
+        fun away(type: String, id: String) = isSafeId(id) && link(type, id)?.let { it.gone.isNotEmpty() || (it.back.isNotEmpty() && !late(it)) } == true
+        fun again(type: String) = if (!fromPc) emptyMap() else linkList().filter { (t, _, link) -> t == type && link.gone.isEmpty() && link.told != null && late(link) }.associate { (_, id, link) -> id to link.told!! }
+        val raw = again(PROJECT) + baseIds.filterNot { away(PROJECT, it) }.associateWith(::baseProject)
         val lists = listOf(MATERIALS to pc.materials, SPECS to pc.specs)
-        val rawLists = lists.associate { (list, _) -> list to if (fromPc) baseList(list) else emptyMap() }
+        val seenLists = lists.associate { (list, _) -> list to if (fromPc) baseList(list) else emptyMap() }
+        val rawLists = seenLists.mapValues { (list, base) -> again(list.item) + base.filterKeys { !away(list.item, it) } }
         // 겹치는 글이 하나도 없으면 다른 사람의 글이거나 비어 있는 폴더다. 그것을 보고 핸드폰의 글을 치우지 않는다.
         val pcIds = pc.projects.keys + pc.materials.orEmpty().map { it.text("id") } + pc.specs.orEmpty().map { it.text("id") }
-        val mayRemove = (raw.keys + rawLists.values.flatMap { it.keys }).any(pcIds::contains)
+        val mayRemove = (baseIds + seenLists.values.flatMap { it.keys }).any { it in pcIds || pc.binned?.contains(it) == true }
 
         fun linkOf(type: String, id: String, base: JsonObject?) = if (fromPc) link(type, id) ?: Link(base) else Link(null)
         fun handled(link: Link, theirs: JsonObject) = if (link.notes.isEmpty()) pc.handled else pc.handled - link.early(theirs, pc.handled, clock())
-        fun Link.chosen() = notes.any { pc.handled[it.id]?.result == Handled.Result.Chosen }
+        fun Link.chosen() = notes.any { n -> pc.handled[n.id]?.let { h -> h.result == Handled.Result.Chosen || choosing[n.id]?.let { !h.keep.containsAll(it) } == true } == true }
+        /** 버렸다가 되돌리는 중이면, 버릴 때 PC에 있던 글 */
+        fun Link.returning() = notes.find { it.id == back }?.next as? JsonObject
+        /** 핸드폰에서 버렸는데 PC에 남아 있거나 되살아났다. 버릴 때의 모습으로 꺼내 놓고 PC의 글과 합친다. */
+        fun bringBack(type: String, id: String, link: Link): JsonObject? {
+            val told = link.told.takeIf { link.gone.isNotEmpty() } ?: return null
+            if (pc.handled[link.gone]?.result == Handled.Result.Chosen) result.returned += nameOf(type, told)
+            return told
+        }
 
         val trashed = trash().filter { it.kind == TrashKind.Project }.mapTo(HashSet()) { it.id }
         for ((id, theirs) in pc.projects) {
-            val mine = readProject(id)
             val link = linkOf(PROJECT, id, raw[id])
-            val (base, left) = link.settle(raw[id], handled(link, theirs))
+            val (base, left) = link.settle(raw[id] ?: link.returning(), handled(link, theirs))
             mergeHistory(id, pc.history[id].orEmpty())
+            var mine = readProject(id)
+            if (mine == null && link.hides(theirs, pc.handled, clock())) { saveLink(PROJECT, id, left, theirs); continue }
+            if (mine == null) bringBack(PROJECT, id, link)?.let { mine = Project(it); writeJson(projectFile(id), it); result.added++ }
             if (mine == null) {
                 // 핸드폰에서 지운 지원서는 PC에서 그 뒤로 고친 경우에만 다시 꺼낸다.
                 if (id in trashed && base != null && base.projectContent() == theirs.projectContent()) continue
                 writeJson(projectFile(id), theirs)
                 backup("project-$id.json", theirs)
-                if (fromPc) saveLink(PROJECT, id, left.copy(told = theirs), theirs)
+                if (fromPc) saveLink(PROJECT, id, left.copy(told = theirs).merged(theirs, pc.handled), theirs)
                 result.added++
                 continue
             }
-            val merged = mergeProject(base, link.told, mine.json, theirs, left.takeIf { connected })
+            val merged = mergeProject(base, link.told, mine.json, theirs, left.takeIf { connected }) { left.hides(it, theirs, pc.handled) }
+            left.dropped.keys.filter { left.hides(it, theirs, pc.handled) == false && pc.handled[left.dropped[it]]?.result == Handled.Result.Chosen }.forEach { q ->
+                result.returned += "${Project(merged.json).name} · ${Project(theirs).question(q)?.title.orEmpty()}".trimEnd(' ', '·')
+            }
             // 핸드폰이 전에 보낸 글이 PC에 반영된 것이면 겹친 것이 아니다.
             val conflicts = merged.conflicts.filterNot { q -> link.notes.any { it.kind == "question.content" && it.json.text("questionId") == q.id && it.next == json(q.content) } }
             if (conflicts.isNotEmpty()) {
@@ -424,15 +603,20 @@ class Store(
                 for (q in mine.questions) if (Project(merged.json).question(q.id)?.content != q.content) keep(id, q.id, q.content, "guard", "PC 글로 바뀌기 직전 핸드폰의 글")
                 save(Project(merged.json)); result.updated++
             }
-            if (fromPc) saveLink(PROJECT, id, left.copy(told = merged.told), theirs)
+            if (fromPc) saveLink(PROJECT, id, left.copy(told = merged.told).merged(theirs, pc.handled), theirs)
         }
         // PC에서 지웠고 핸드폰에서 손대지 않은 지원서는 핸드폰에서도 휴지통으로 옮긴다.
         if (mayRemove) for (file in projectFiles()) {
             val id = file.nameWithoutExtension
             val seen = raw[id] ?: continue
             if (id in pc.projects || pc.binned?.contains(id) == false) continue
+            val missing = connected && link(PROJECT, id)?.notes.orEmpty().isNotEmpty()
             val (base, left) = linkOf(PROJECT, id, seen).settle(seen, pc.handled)
-            if (left.notes.isEmpty() && (connected || readProject(id)?.json?.projectContent() == base?.projectContent())) { deleteProject(id); linkFile(PROJECT, id).delete(); result.removed++ }
+            if (left.notes.isEmpty() && (connected || readProject(id)?.json?.projectContent() == base?.projectContent())) {
+                trashProject(id); result.removed++
+                // 핸드폰에서 도로 꺼내면 PC에서도 꺼낼 수 있게 적어 둔다.
+                writeJson(linkFile(PROJECT, id), Link(base ?: seen, gone = THERE, dropped = left.dropped).toJson())
+            } else if (missing) writeJson(linkFile(PROJECT, id), left.lostThere().toJson())
         }
 
         for ((list, theirs) in lists) {
@@ -443,17 +627,19 @@ class Store(
             val gone = trash().filter { it.kind == list.kind }.mapTo(HashSet()) { it.id }
             val links = mutableListOf<Triple<String, Link, JsonObject>>()
             val fromTheirs = theirs.flatMap { b ->
-                val id = b.text("id"); val a = mineById[id]
+                val id = b.text("id"); var a = mineById[id]
                 if (!isSafeId(id)) return@flatMap listOf(a ?: b)
                 val link = linkOf(list.item, id, base[id])
-                val (o, left) = link.settle(base[id], handled(link, b))
+                val (o, left) = link.settle(base[id] ?: link.returning(), handled(link, b))
+                if (a == null && link.hides(b, pc.handled, clock())) { saveLink(list.item, id, left, b); return@flatMap emptyList() }
+                if (a == null) bringBack(list.item, id, link)?.let { a = it; result.added++ }
                 if (a == null) {
                     if (id in gone && o != null && o.content() == b.content()) return@flatMap emptyList()
-                    links += Triple(id, left.copy(told = b), b); result.added++
+                    links += Triple(id, left.copy(told = b).merged(b, pc.handled), b); result.added++
                     return@flatMap listOf(b)
                 }
                 val m = mergeItem(o, link.told, a, b, left.takeIf { connected })
-                links += Triple(id, left.copy(told = m.told), b)
+                links += Triple(id, left.copy(told = m.told).merged(b, pc.handled), b)
                 if (m.json.content() != a.content()) {
                     result.updated++
                     // 지난 글이 없는 소재와 스펙은, PC가 고른 글로 바뀔 때 핸드폰의 글을 휴지통에 한 장 남긴다.
@@ -468,14 +654,24 @@ class Store(
             val removed = if (!mayRemove) emptyList() else mine.map { it.text("id") }.filter { id ->
                 if (id in theirIds || id !in base) return@filter false
                 val (seen, left) = linkOf(list.item, id, base[id]).settle(base[id], pc.handled)
+                if (connected && left.notes.isNotEmpty()) writeJson(linkFile(list.item, id), left.lostThere().toJson())
                 left.notes.isEmpty() && (connected || seen?.content() == mineById.getValue(id).content())
             }
-            for (id in removed) { deleteItem(list, id); linkFile(list.item, id).delete(); result.removed++ }
+            for (id in removed) { deleteItem(list, id); writeJson(linkFile(list.item, id), Link(base.getValue(id), gone = THERE).toJson()); result.removed++ }
             val merged = mine.filter { it.text("id") !in theirIds && it.text("id") !in removed } + fromTheirs
             if (merged != mine) writeList(list, merged)
             if (fromPc) for ((id, link, b) in links) saveLink(list.item, id, link, b)
         }
         if (!fromPc) return result
+
+        // 핸드폰에서 버린 글이 PC에서도 사라졌다. 휴지통에서 도로 꺼낼 수 있는 동안만 기억한다.
+        for ((type, id, link) in linkList()) {
+            if (link.gone.isEmpty() || link.gone == HERE || id in pcIds || (type != PROJECT && lists.first { it.first.item == type }.second == null)) continue
+            val left = link.settle(null, pc.handled).second
+            val done = left.notes.isEmpty() && (left.gone == THERE || left.gone in pc.handled)
+            if (done && trash().none { it.kind == kindOf(type) && it.id == id }) linkFile(type, id).delete()
+            else if (left != link) writeJson(linkFile(type, id), left.toJson())
+        }
 
         // 다 합친 뒤에야 기준을 바꾼다. 중간에 꺼지면 다음에 처음부터 다시 합친다.
         // PC에서 고르기를 기다리는 글은 PC에서 지워졌어도 기준을 남긴다. 고른 뒤에 핸드폰에서도 정리할 수 있다.
@@ -490,7 +686,7 @@ class Store(
             .filter { (_, id) -> id !in pc.projects && pc.binned?.contains(id) != false && !waiting(PROJECT, id) }.forEach { (file, _) -> file.delete() }
         for ((list, theirs) in lists) if (theirs != null) {
             val here = theirs.mapTo(HashSet()) { it.text("id") }
-            val left = rawLists.getValue(list).values.filter { it.text("id") !in here && (!mayRemove || waiting(list.item, it.text("id"))) }
+            val left = seenLists.getValue(list).values.filter { it.text("id") !in here && (!mayRemove || waiting(list.item, it.text("id"))) }
             writeJson(File(importBase, list.file), JsonArray(theirs + left))
         }
         return result
@@ -562,10 +758,13 @@ class Store(
     }
 
     companion object {
+        private const val DAY_LONG = 86_400_000L
         private const val SNAPSHOT_GAP = 3 * 60_000L
         private val MATERIALS = ListFile("materials.json", "material", "materials-deleted.jsonl", TrashKind.Material, "title")
         private val SPECS = ListFile("specs.json", "spec", "specs-deleted.jsonl", TrashKind.Spec, "name")
         private val LISTS = listOf(MATERIALS, SPECS)
+        /** 제출한 지원서에서 PC판이 바꾸지 않는 칸 */
+        private val LOCKED = listOf("title", "prompt", "content", "limit")
         private val DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd")
         private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss-SSS'Z'").withZone(ZoneOffset.UTC)
         private val TRASH_PROJECT = Regex("^project-([A-Za-z0-9_-]+)-(\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z)\\.json$")

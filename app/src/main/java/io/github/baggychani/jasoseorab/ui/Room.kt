@@ -1,6 +1,13 @@
 package io.github.baggychani.jasoseorab.ui
 
+import android.Manifest
 import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
+import io.github.baggychani.jasoseorab.Bell
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
@@ -36,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,9 +101,11 @@ import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.min
 
+val LocalBell = compositionLocalOf<Bell> { error("알림이 없음") }
+
 /** 서랍장이 있는 방. 벽과 바닥, 서랍장, 뽑아 놓은 종이까지 화면 전부다. */
 @Composable
-fun Room(desk: Desk, art: Art, link: PcLink, update: Update) {
+fun Room(desk: Desk, art: Art, link: PcLink, update: Update, bell: Bell) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val outside = LocalDensity.current
         val rem = min(constraints.maxWidth.toFloat(), 440 * outside.density) / 39
@@ -104,12 +114,13 @@ fun Room(desk: Desk, art: Art, link: PcLink, update: Update) {
         CompositionLocalProvider(
             LocalDensity provides Density(rem / 10, outside.fontScale.coerceIn(.9f, 1.3f)),
             LocalArt provides art,
+            LocalBell provides bell,
             LocalTextSelectionColors provides TextSelectionColors(Crayon.Blue, Crayon.Yellow.copy(alpha = .55f)),
         ) {
             if (desk.failed) Failed(desk)
             else {
                 val shown by animateFloatAsState(if (art.ready && desk.ready) 1f else 0f, tween(250), label = "방")
-                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, update, frame) }
+                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, update, bell, frame) }
             }
         }
     }
@@ -129,7 +140,7 @@ private fun BoxScope.Failed(desk: Desk) {
 private fun onWall() = if (isSystemInDarkTheme()) Crayon.Night else Crayon.Ink
 
 @Composable
-private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
+private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: Frame) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
@@ -156,6 +167,19 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
     // 처음 열면 PC와 잇는 종이부터 보여 준다. 새 버전 소식은 서랍장 앞에 있을 때만 펼치고, 쓰는 중에는 끼어들지 않는다.
     LaunchedEffect(Unit) { if (!link.greeted && !link.linked) { delay(500); if (pages.stack.isEmpty()) pages.open(Page.Drive) } else if (update.news.isNotEmpty()) { delay(500); if (pages.stack.isEmpty() && !cabinet.open) pages.open(Page.News) } }
     LaunchedEffect(update.knocks) { if (update.knocks > 0 && (link.greeted || link.linked)) { delay(700); if (pages.stack.isEmpty() && !cabinet.open && update.news.isEmpty()) pages.open(Page.Update) } }
+    // 마감이 바뀌면 알림도 다시 잡는다. 알려도 되는지는 알릴 마감이 생긴 뒤, 서랍장 앞에 있을 때 한 번만 묻는다.
+    val dues = desk.shelf.projects.map { listOf(it.id, it.name, it.status, it.deadline) }
+    LaunchedEffect(dues) { bell.tick() }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { bell.tick() }
+    val free = pages.stack.isEmpty() && (link.greeted || link.linked)
+    LaunchedEffect(dues, free) { if (free && Build.VERSION.SDK_INT >= 33 && bell.shouldAsk()) { delay(700); bell.nowAsked(); allow.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+    // 마감 알림을 누르면 그 지원서를 펼친다. 쓰던 글은 저장하고 덮는다.
+    LaunchedEffect(bell.opening) {
+        val id = bell.opening ?: return@LaunchedEffect
+        snapshotFlow { desk.receiving }.first { !it }
+        bell.opening = null
+        if (desk.project(id) != null && pages.top?.page != Page.App(id)) { pages.closeAll(); cabinet.go(Drawer.Apps, true); pages.open(Page.App(id)) }
+    }
     // 서랍을 한 번도 열어 보지 않았으면, 첫 칸이 한 번 달싹여 당길 수 있다고 알려 준다.
     val hints = remember { context.getSharedPreferences("room", Context.MODE_PRIVATE) }
     LaunchedEffect(Unit) { delay(900); if (!calm && !hints.getBoolean("opened", false) && cabinet.p == 0f && !cabinet.open && pages.stack.isEmpty()) cabinet.go(Drawer.Apps, false, 1.5f) }

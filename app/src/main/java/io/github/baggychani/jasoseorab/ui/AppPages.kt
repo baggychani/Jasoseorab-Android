@@ -3,6 +3,8 @@ package io.github.baggychani.jasoseorab.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -351,11 +353,18 @@ fun ColumnScope.EditAppPage(desk: Desk, id: String) {
 @Composable
 private fun DueLine(value: String, change: (String) -> Unit) {
     val context = LocalContext.current
+    val bell = LocalBell.current
     Line("마감", trailing = { if (value.isNotEmpty()) Link("지우기") { change("") } }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Link(Deadline.date(value)?.let { Deadline.describe(it.toString()) } ?: "날짜 고르기") { context.pickDate(value.take(10)) { d -> change(if (Deadline.time(value).isEmpty()) "$d" else "${d}T${Deadline.time(value)}") } }
             if (value.isNotEmpty()) Link(Deadline.time(value).ifEmpty { "시각 더하기" }) { context.pickTime(Deadline.time(value)) { change(value.take(10) + "T" + it) } }
         }
+    }
+    if (value.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        val shut = bell.on && !bell.allowed && bell.asked
+        Txt(if (!bell.on) "마감 알림을 모두 꺼 두었어요." else if (shut) "핸드폰 설정에서 알림이 꺼져 있어요." else "3일 전, 하루 전, 당일 아침에 알려 드려요.", plain(14.0), Modifier.weight(1f), color = Crayon.Soft)
+        if (shut) Link("설정 열기") { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+        else Link(if (bell.on) "알림 끄기" else "알림 켜기") { bell.turn(!bell.on) }
     }
 }
 

@@ -77,9 +77,13 @@ sealed interface Page {
     data object Drive : Page
     data object Update : Page
     data object News : Page
+    /** PC와 핸드폰에서 다르게 고친 글 고르기 */
+    data class Choose(val key: String) : Page
+    /** 소재나 스펙에 넣어 둔 사진이나 파일 보기 */
+    data class Look(val owner: String, val name: String) : Page
 
     /** 글을 쓰고 고치는 종이. 화면을 가득 채우고, 펼쳐 둔 동안에는 그 밑의 글이 바뀌지 않는다. */
-    val edits get() = when (this) { is App, Trash, Find, Tools, Drive, PickKind, Update, News -> false; else -> true }
+    val edits get() = when (this) { is App, Trash, Find, Tools, Drive, PickKind, Update, News, is Choose, is Look -> false; else -> true }
 
     /** 앱이 뒤에서 꺼졌다 다시 열려도 쓰던 자리로 돌아오게 적어 두는 글. 잠깐 여는 종이는 적지 않는다. */
     fun note(): String? = when (this) {
@@ -275,7 +279,7 @@ private val Page.cover get() = when (this) {
 private val Page.title get() = when (this) {
     is Page.App -> "지원서"; is Page.Answer -> "답변 쓰기"; is Page.Past -> "지난 글"; is Page.EditQuestion -> "문항 고치기"; is Page.AddQuestions -> "문항 더하기"
     is Page.EditApp -> "지원 정보"; Page.NewApp -> "새 지원서"; is Page.Note -> "소재"; Page.PickKind -> "새 스펙"; is Page.SpecCard -> "스펙"; Page.Trash -> "휴지통"
-    Page.Find -> "찾기"; Page.Tools -> "백업"; Page.Drive -> "PC와 잇기"; Page.Update -> "새 버전"; Page.News -> "새로워진 점"
+    Page.Find -> "찾기"; Page.Tools -> "백업"; Page.Drive -> "PC와 잇기"; Page.Update -> "새 버전"; Page.News -> "새로워진 점"; is Page.Choose -> "글 고르기"; is Page.Look -> "사진과 파일 보기"
 }
 
 /** 종이의 윗부분. 여기를 잡고 내리면 도로 들어간다. */
