@@ -42,8 +42,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.baggychani.jasoseorab.BuildConfig
 import io.github.baggychani.jasoseorab.Desk
+import io.github.baggychani.jasoseorab.PcLink
 import io.github.baggychani.jasoseorab.R
 import io.github.baggychani.jasoseorab.Toast
+import io.github.baggychani.jasoseorab.Update
 import io.github.baggychani.jasoseorab.core.FieldType
 import io.github.baggychani.jasoseorab.core.HitKind
 import io.github.baggychani.jasoseorab.core.ImportResult
@@ -62,7 +64,7 @@ import java.io.File
 import java.time.LocalDate
 
 @Composable
-fun ColumnScope.PageContent(sheet: Sheet, desk: Desk) = when (val page = sheet.page) {
+fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Update) = when (val page = sheet.page) {
     is Page.App -> AppPage(desk, page.id)
     is Page.Answer -> AnswerPage(desk, page.pid, page.qid)
     is Page.Past -> PastPage(desk, page.pid, page.qid)
@@ -76,6 +78,9 @@ fun ColumnScope.PageContent(sheet: Sheet, desk: Desk) = when (val page = sheet.p
     Page.Trash -> TrashPage(desk)
     Page.Find -> FindPage(desk)
     Page.Tools -> ToolsPage(desk)
+    Page.Drive -> DrivePage(desk, link)
+    Page.Update -> UpdatePage(update)
+    Page.News -> NewsPage(update)
 }
 
 // ---------- 소재 ----------
@@ -91,7 +96,6 @@ fun ColumnScope.NotePage(desk: Desk, page: Page.Note) {
     val notes = rememberTextFieldState(start.notes)
     val tags = rememberTextFieldState(start.tags.joinToString(" ") { "#$it" })
     val old = start.oldFields.map { (key, label, text) -> Triple(key, label, rememberTextFieldState(text)) }
-    val dark = !page.fresh && noteColor(page.id).dark
     val typing = WindowInsets.isImeVisible
     OnEdit(title, notes, tags, *old.map { it.third }.toTypedArray()) {
         // 첫 글자를 쓰는 순간 서랍에 넣는다. 그 뒤로는 쓰는 대로 저장된다.
@@ -100,22 +104,22 @@ fun ColumnScope.NotePage(desk: Desk, page: Page.Note) {
     }
     DisposableEffect(Unit) { onDispose { now()?.let(desk::tidy) } }
     val body = remember { FocusRequester() }
-    CompositionLocalProvider(LocalInk provides if (dark) Crayon.Cream else Crayon.Ink) {
-        Grab {
-            if (page.fresh) Txt("떠오른 소재", hand(27.0), Modifier.semantics { heading() })
-            else Paper(title, "제목 붙이기", hand(27.0), Modifier.fillMaxWidth().semantics { heading() }, label = "제목", single = true)
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
-            Paper(notes, "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(body), label = "소재 글")
-            for ((_, label, state) in old) {
-                Txt(label, hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = if (dark) Crayon.Night else Crayon.Blue)
-                Paper(state, "비어 있음", plain(16.0, 1.7), Modifier.fillMaxWidth(), label = label)
-            }
-        }
-        if (!typing || !page.fresh) Paper(tags, "#태그", plain(14.5, 1.4, 600), Modifier.fillMaxWidth(), label = "태그", single = true, padding = PaddingValues(horizontal = 26.dp, vertical = 8.dp))
+    Grab {
+        if (page.fresh) Txt("떠오른 소재", hand(27.0), Modifier.semantics { heading() })
+        else Paper(title, "제목 붙이기", hand(27.0), Modifier.fillMaxWidth().semantics { heading() }, label = "제목", single = true)
     }
+    // 종이의 빈 곳 어디를 눌러도 이어 쓸 수 있게, 쓰는 칸이 남은 자리를 모두 차지한다.
+    if (old.isEmpty()) Paper(notes, "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.weight(1f).fillMaxWidth().focusRequester(body), label = "소재 글", padding = PaddingValues(horizontal = 26.dp))
+    else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
+        Paper(notes, "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(body), label = "소재 글")
+        for ((_, label, state) in old) {
+            Txt(label, hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = Crayon.Blue)
+            Paper(state, "비어 있음", plain(16.0, 1.7), Modifier.fillMaxWidth(), label = label)
+        }
+    }
+    if (!typing || !page.fresh) Paper(tags, "#태그", plain(14.5, 1.4, 600), Modifier.fillMaxWidth(), label = "태그", single = true, padding = PaddingValues(horizontal = 26.dp, vertical = 8.dp))
     Acts {
-        if (now() != null) Btn("버리기", if (noteColor(page.id).sheet == R.drawable.sheet_yellow || page.fresh) R.drawable.btn_cream else R.drawable.btn_yellow) { pages.toss { desk.toss(TrashKind.Material, page.id) } }
+        if (now() != null) Btn("버리기") { pages.toss { desk.toss(TrashKind.Material, page.id) } }
         else Btn("그만두기") { pages.close() }
         Btn(if (page.fresh) "서랍에 넣기" else "도로 넣기", R.drawable.btn_blue) { focus.clearFocus(); pages.close() }
     }
@@ -187,7 +191,7 @@ fun ColumnScope.SpecPage(desk: Desk, id: String) {
         Paper(notes, kind.notes, plain(16.0, 1.6), Modifier.fillMaxWidth().heightIn(min = 80.dp), label = "메모")
     }
     Acts {
-        Btn("버리기", R.drawable.btn_yellow) { if (now()?.isBlank != false) pages.close() else pages.toss { desk.toss(TrashKind.Spec, id) } }
+        Btn("버리기") { if (now()?.isBlank != false) pages.close() else pages.toss { desk.toss(TrashKind.Spec, id) } }
         Btn("도로 넣기", R.drawable.btn_blue) { pages.close() }
     }
 }
@@ -218,7 +222,7 @@ private fun Junk(desk: Desk, item: TrashItem, modifier: Modifier) {
             Pic(R.drawable.ball, Modifier.size(46.dp))
             Column(Modifier.weight(1f)) {
                 Txt(item.name, hand(18.0), lines = 2)
-                Txt(what, plain(13.5), color = Crayon.Soft)
+                Txt(what, plain(14.0), color = Crayon.Soft)
             }
             Box(Modifier.size(90.dp, 44.dp).press { desk.restore(item) }.art(R.drawable.btn_yellow), Alignment.Center) { FitTxt("꺼내기", hand(16.0), color = Crayon.Ink) }
         }
@@ -257,7 +261,7 @@ fun ColumnScope.FindPage(desk: Desk) {
     LaunchedEffect(Unit) { while (sheet.t.isRunning) delay(30); runCatching { focus.requestFocus() } }
 }
 
-// ---------- 가져오기와 백업 ----------
+// ---------- 백업 ----------
 @Composable
 fun ColumnScope.ToolsPage(desk: Desk) {
     val pages = LocalPages.current
@@ -279,25 +283,23 @@ fun ColumnScope.ToolsPage(desk: Desk) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch { desk.toast = Toast(if (desk.exportBackup { context.contentResolver.openOutputStream(uri) }) "백업 파일을 만들었어요" else "백업 파일을 만들지 못했어요") }
     }
-    Grab { Txt("가져오기와 백업", hand(29.0), Modifier.semantics { heading() }) }
+    Grab { Txt("백업", hand(29.0), Modifier.semantics { heading() }) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp), Arrangement.spacedBy(8.dp)) {
-        Txt("PC의 글을 폰으로", hand(20.0))
-        Txt("PC 자소서랍의 ‘백업’에서 전체 백업 ZIP을 만들어 폰으로 보낸 뒤 골라 주세요. 폰에서 고친 글은 덮어쓰지 않아요.", plain(15.0))
-        StripButton(if (busy) "가져오는 중이에요" else "백업 ZIP 고르기", enabled = !busy, height = 62.dp) { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+        Txt("파일로 남겨 두기", hand(20.0))
+        Txt("지원서와 소재, 스펙은 물론 지난 글과 휴지통까지 한 파일에 담아요.", plain(15.0))
+        StripButton("백업 파일 만들기", height = 62.dp) { save.launch("자소서랍 핸드폰 백업 ${LocalDate.now()}.zip") }
+        Txt("백업에서 되살리기", hand(20.0), Modifier.padding(top = 14.dp))
+        Txt("지금 핸드폰에 없는 글을 되살려요. 핸드폰에서 고친 글은 덮어쓰지 않아요.", plain(15.0))
+        StripButton(if (busy) "되살리는 중이에요" else "백업 파일 고르기", enabled = !busy, height = 62.dp) { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
         result?.fold({ r ->
             val parts = listOfNotNull(r.added.takeIf { it > 0 }?.let { "새로 넣은 것 ${it}개" }, r.updated.takeIf { it > 0 }?.let { "고친 것 ${it}개" }, r.removed.takeIf { it > 0 }?.let { "휴지통으로 옮긴 것 ${it}개" })
             Txt(if (parts.isEmpty() && r.conflicts.isEmpty()) "이미 모두 들어 있어요." else parts.joinToString(", "), plain(15.0, weight = 700), color = Crayon.Blue)
-            if (r.conflicts.isNotEmpty()) Txt("폰과 PC에서 모두 고친 글은 폰의 글을 그대로 두었어요. PC의 글은 답변의 ‘지난 글’이나 따로 만든 소재에 있어요.\n" +
+            if (r.conflicts.isNotEmpty()) Txt("서로 다른 글은 핸드폰의 글을 그대로 두었어요. 백업에 있던 글은 답변의 ‘지난 글’이나 따로 만든 소재에 있어요.\n" +
                 r.conflicts.joinToString("\n") { listOf(it.name, it.question).filter(String::isNotBlank).joinToString(" · ", "• ") }, plain(14.5))
-        }, { Txt("가져오지 못했어요. 폰의 글은 그대로예요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
-        Txt("폰의 글을 PC로", hand(20.0), Modifier.padding(top = 14.dp))
-        Txt("지원서를 펼쳐 맨 아래의 ‘PC로 보낼 파일 만들기’를 누르면, PC 자소서랍에서 새 지원서로 가져올 수 있어요.", plain(15.0))
-        Txt("폰의 글 백업", hand(20.0), Modifier.padding(top = 14.dp))
-        Txt("지난 글과 휴지통까지 모두 담은 파일을 만들어요. 새 폰에서는 위의 ‘백업 ZIP 고르기’로 되살려요.", plain(15.0))
-        StripButton("백업 파일 만들기", height = 62.dp) { save.launch("자소서랍 폰 백업 ${LocalDate.now()}.zip") }
+        }, { Txt("되살리지 못했어요. 핸드폰의 글은 그대로예요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
         if (desk.hasSamples) StripButton("예시 치우기", height = 62.dp) { desk.clearSamples() }
         else if (desk.shelf.projects.isNotEmpty()) Unit else StripButton("예시로 둘러보기", height = 62.dp) { desk.addSamples(); pages.close() }
-        Txt("자소서랍 ${BuildConfig.VERSION_NAME} · 글꼴 히조이체, Pretendard (OFL)", plain(13.0), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)
+        Txt("자소서랍 ${BuildConfig.VERSION_NAME} · 글꼴 히조이체, Pretendard (OFL)", plain(13.5), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)
     }
     Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }

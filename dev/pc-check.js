@@ -1,6 +1,6 @@
 'use strict';
 
-// 폰이 쓴 파일을 PC판의 실제 코드로 읽어 본다. 먼저 ./gradlew :core:test 를 돌려 core/build/pc-check 를 만든다.
+// 핸드폰이 쓴 파일을 PC판의 실제 코드로 읽어 본다. 먼저 ./gradlew :core:test 를 돌려 core/build/pc-check 를 만든다.
 //   node dev/pc-check.js <PC판 저장소 폴더>
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -28,5 +28,5 @@ const JasoseoFile = require(path.join(pc, 'public/jasoseo-file.js'));
   assert.equal((await lists.readList('specs')).length, 1);
   const file = JasoseoFile.parse(await fs.readFile(path.join(from, 'export.jasoseo'), 'utf8'));
   assert.equal(file.project.questions.length, 2);
-  console.log('PC판이 폰의 파일을 모두 읽었어요.');
+  console.log('PC판이 핸드폰의 파일을 모두 읽었어요.');
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -40,7 +40,7 @@ class PcFormatTest {
         assertEquals(text, parseJson(text).stringify(2))
     }
 
-    @Test fun `폰에서 답변을 고쳐도 모르는 칸은 그대로다`() {
+    @Test fun `핸드폰에서 답변을 고쳐도 모르는 칸은 그대로다`() {
         val p = Project(parseJson(resource("project.json")) as JsonObject)
         val q = p.questions[0]
         val next = p.replace(q.write("가장 " + q.content, 99))
@@ -49,14 +49,6 @@ class PcFormatTest {
         assertEquals(3, comment.number("start"))
         assertEquals("달을 닮은 빵", comment.text("quote"))
         assertEquals(p.questions[1].json, next.questions[1].json)
-    }
-
-    @Test fun `다 지우면 초안으로 돌아간다`() {
-        val q = Question.new("문항", Limit()).write("글", 1).edit(status = QuestionStatus.Done)
-        assertEquals(QuestionStatus.Done, q.write("글 더", 2).status)
-        assertEquals(QuestionStatus.Draft, q.write("  ", 2).status)
-        assertTrue(q.write("", 2).hasWritten)
-        assertFalse(Question.new("문항", Limit()).hasWritten)
     }
 
     @Test fun `글 속의 첨삭 자리를 옮긴다`() {
@@ -89,7 +81,7 @@ class PcFormatTest {
         assertFalse(Limit(LimitUnit.Chars, max = 0).isOver("가나다"))
     }
 
-    /** 폰이 쓴 파일을 남겨 둔다. dev/pc-check.js가 PC판의 코드로 읽어 본다. */
+    /** 핸드폰이 쓴 파일을 남겨 둔다. dev/pc-check.js가 PC판의 코드로 읽어 본다. */
     @Test fun `PC판이 읽어 볼 파일 만들기`() {
         val out = File("build/pc-check").apply { deleteRecursively() }
         val store = Store(File(out, "data"))

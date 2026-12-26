@@ -15,8 +15,6 @@ fun newId(): String = ByteArray(6).also(random::nextBytes).joinToString("") { "%
 private val ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 fun isSafeId(id: String) = ID.matches(id)
 
-enum class QuestionStatus(val key: String, val label: String) { Draft("draft", "초안"), Revise("revise", "퇴고 중"), Done("done", "완료") }
-
 enum class ProjectStatus(val key: String, val label: String) {
     Writing("writing", "작성 중"), Submitted("submitted", "제출 완료"), Passed("passed", "서류 합격"), Failed("failed", "불합격"), Hold("hold", "보류");
 
@@ -33,31 +31,26 @@ value class Question(val json: JsonObject) {
     val memo get() = json.text("memo")
     val updatedAt get() = json.number("updatedAt")
     val isEmpty get() = content.isBlank()
-    val hasWritten get() = !isEmpty || (json.flag("hasWritten") ?: (updatedAt > 0))
-    val status get() = QuestionStatus.entries.find { it.key == json.text("status") } ?: QuestionStatus.Draft
     val limitJson get() = json["limit"] as? JsonObject
 
-    /** 답변을 바꾼다. PC판의 setAnswer와 같은 규칙으로 상태와 첨삭 위치도 함께 맞춘다. */
+    /** 답변을 바꾼다. PC판과 같은 규칙으로 첨삭 위치도 함께 맞춘다. */
     fun write(text: String, now: Long): Question {
         if (text == content) return this
-        val fresh = text.isBlank() || isEmpty
         return Question(json.with(
             "content" to text,
-            "status" to if (fresh) QuestionStatus.Draft.key else status.key,
-            "hasWritten" to (text.isNotBlank() || hasWritten),
             "updatedAt" to now,
             "comments" to if (json.objects("comments").isEmpty()) json["comments"] else moveComments(json.objects("comments"), content, text),
         ))
     }
 
-    fun edit(title: String = this.title, prompt: String = this.prompt, status: QuestionStatus = this.status, limit: Limit? = null, memo: String = this.memo) = Question(
-        json.with("title" to title, "prompt" to prompt, "status" to status.key, "memo" to memo,
+    fun edit(title: String = this.title, prompt: String = this.prompt, limit: Limit? = null, memo: String = this.memo) = Question(
+        json.with("title" to title, "prompt" to prompt, "memo" to memo,
             "memoRich" to if (memo == this.memo) json["memoRich"] else JsonNull, "limit" to (limit?.toJson() ?: limitJson)))
 
     companion object {
         fun new(title: String, limit: Limit, prompt: String = "") = Question(obj(
-            "id" to newId(), "title" to title, "prompt" to prompt, "content" to "", "memo" to "", "memoRich" to null, "status" to "draft",
-            "hasWritten" to false, "materialIds" to emptyList<String>(), "comments" to emptyList<String>(), "limit" to limit.toJson(), "updatedAt" to 0))
+            "id" to newId(), "title" to title, "prompt" to prompt, "content" to "", "memo" to "", "memoRich" to null,
+            "materialIds" to emptyList<String>(), "comments" to emptyList<String>(), "limit" to limit.toJson(), "updatedAt" to 0))
     }
 }
 
@@ -65,7 +58,9 @@ value class Question(val json: JsonObject) {
 @JvmInline
 value class Project(val json: JsonObject) {
     val id get() = json.text("id")
-    val name get() = json.text("name").ifBlank { "이름 없는 지원서" }
+    /** 적어 둔 그대로의 이름. 비어 있을 수 있다. */
+    val title get() = json.text("name")
+    val name get() = title.ifBlank { "이름 없는 지원서" }
     val role get() = json.text("role")
     val url get() = json.text("url")
     val deadline get() = json.text("deadline")
@@ -78,8 +73,10 @@ value class Project(val json: JsonObject) {
     fun question(id: String) = questions.find { it.id == id }
     fun withQuestions(list: List<Question>) = Project(json.with("questions" to list.map { it.json }))
     fun replace(q: Question) = withQuestions(questions.map { if (it.id == q.id) q else it })
-    fun edit(name: String = this.name, role: String = this.role, deadline: String = this.deadline, status: ProjectStatus = this.status, limit: Limit = defaultLimit, url: String = this.url) =
-        Project(json.with("name" to name, "role" to role, "deadline" to deadline, "status" to status.key, "defaultLimit" to limit.toJson(), "url" to url))
+    fun edit(name: String = this.title, role: String = this.role, deadline: String = this.deadline, status: ProjectStatus = this.status, limit: Limit = defaultLimit, url: String = this.url) =
+        // PC판에만 있는 상태나 기준은 핸드폰에서 다른 칸을 고쳐도 바꾸지 않는다.
+        Project(json.with("name" to name, "role" to role, "deadline" to deadline, "status" to (if (status == this.status) json["status"] else null).let { it ?: status.key },
+            "defaultLimit" to (if (limit == defaultLimit) json["defaultLimit"] else null).let { it ?: limit.toJson() }, "url" to url))
 
     companion object {
         fun new(name: String, role: String, deadline: String, limit: Limit, questions: List<Question>) = Project(obj(

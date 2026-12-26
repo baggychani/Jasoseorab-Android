@@ -26,12 +26,12 @@ import io.github.baggychani.jasoseorab.R
 
 object Crayon {
     val Ink = Color(0xFF20243A)
-    val Soft = Color(0xFF565A70)
-    val Blue = Color(0xFF2F4CC4)
+    val Soft = Color(0xFF3F4459)
+    val Blue = Color(0xFF2E469E)
     val Cream = Color(0xFFFFFAF0)
     val Line = Color(0xFFD9C294)
-    val Faint = Color(0xFF6B5A34)
-    val Yellow = Color(0xFFFFC233)
+    val Faint = Color(0xFF55461F)
+    val Yellow = Color(0xFFFBC84F)
     val Focus = Color(0xFFFF8A1F)
     val Over = Color(0xFFB3400A)
     val Scrim = Color(0xFF141830)
@@ -51,8 +51,8 @@ val LocalInk = compositionLocalOf { Crayon.Ink }
 /** 손글씨 제목 */
 fun hand(size: Double, line: Double = 1.25) = TextStyle(fontFamily = Heejoy, fontWeight = FontWeight.SemiBold, fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Heading)
 
-/** 읽고 쓰는 글 */
-fun plain(size: Double, line: Double = 1.6, weight: Int = 500) = TextStyle(fontFamily = Pretendard, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Paragraph)
+/** 읽고 쓰는 글. 작은 글씨는 색연필 종이 위에서 흐려 보이지 않게 굵게 쓴다. */
+fun plain(size: Double, line: Double = 1.6, weight: Int = if (size < 15) 600 else 500) = TextStyle(fontFamily = Pretendard, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Paragraph)
 
 @Composable
 fun Txt(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = LocalInk.current, lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified) {

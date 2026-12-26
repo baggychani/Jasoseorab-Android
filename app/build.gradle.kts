@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.baggychani.jasoseorab"
         minSdk = 28
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -65,6 +65,9 @@ android {
     packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
 }
 
+// 가짜 드라이브(core/src/fake)로 PC와 잇는 화면까지 시험한다.
+android.sourceSets.getByName("test").kotlin.directories += "../core/src/fake/kotlin"
+
 kotlin {
     compilerOptions.jvmTarget = JvmTarget.JVM_17
 }
@@ -75,8 +78,10 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.coroutines.android)
+    // 구글 계정으로 로그인해 드라이브를 볼 허락을 받는다.
+    implementation(libs.play.services.auth)
 
-    // 폰 없이 화면을 눌러 보고 사진을 남기는 시험
+    // 핸드폰 없이 화면을 눌러 보고 사진을 남기는 시험
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.robolectric)

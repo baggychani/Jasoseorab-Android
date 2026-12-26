@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -52,7 +53,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.baggychani.jasoseorab.R
 
-private class Place { var at: LayoutCoordinates? = null }
+/** 화면에서 지금 놓인 자리 */
+class Place {
+    var at: LayoutCoordinates? = null
+    val rect get() = at?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
+}
+fun Modifier.place(place: Place) = onPlaced { place.at = it }
 
 /** 누르면 종이가 살짝 내려앉는다. 누른 자리(Rect)에서 종이가 뽑혀 나온다. */
 @Composable
@@ -61,10 +67,10 @@ fun Modifier.press(enabled: Boolean = true, label: String? = null, onClick: (Rec
     val pressed by touch.collectIsPressedAsState()
     val focused by touch.collectIsFocusedAsState()
     val place = remember { Place() }
-    return onPlaced { place.at = it }
+    return place(place)
         .graphicsLayer { translationY = if (pressed) 2.dp.toPx() else 0f }
         .focusRing(focused)
-        .clickable(touch, null, enabled, label, Role.Button) { onClick(place.at?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero) }
+        .clickable(touch, null, enabled, label, Role.Button) { onClick(place.rect) }
 }
 
 private fun Modifier.focusRing(on: Boolean) = if (!on) this else drawBehind {
@@ -104,12 +110,24 @@ fun <T> Choices(items: List<T>, picked: T, label: (T) -> String, modifier: Modif
         }
     }
 
-/** 새로 쓰기처럼 줄 하나를 차지하는 크림색 띠 */
+/** 줄 하나를 차지하는 크림색 버튼 */
 @Composable
 fun StripButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 76.dp, hint: String = "", onClick: (Rect) -> Unit) =
     Column(modifier.fillMaxWidth().height(height).press(enabled) { onClick(it) }.art(R.drawable.strip).padding(horizontal = 20.dp), Arrangement.Center) {
         Txt(text, hand(21.0), color = Crayon.Ink, lines = 1)
-        if (hint.isNotEmpty()) Txt(hint, plain(13.5, 1.4), color = Crayon.Soft, lines = 1)
+        if (hint.isNotEmpty()) Txt(hint, plain(14.0, 1.4, 600), color = Crayon.Soft, lines = 1)
+    }
+
+/** 새로 쓰는 버튼. 입력칸으로 보이지 않게 선명한 노란 종이에 더하기 표시를 단다. */
+@Composable
+fun NewButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, inner: Modifier = Modifier, onClick: (Rect) -> Unit) =
+    Row(modifier.fillMaxWidth().height(76.dp).press(enabled) { onClick(it) }.art(R.drawable.strip_yellow).then(inner).padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).drawBehind {
+            drawOval(Crayon.Blue); drawOval(Crayon.Ink, style = Stroke(2.5.dp.toPx()))
+            val c = center; val r = 8.dp.toPx()
+            for (d in listOf(Offset(r, 0f), Offset(0f, r))) drawLine(Crayon.Cream, c - d, c + d, 3.5.dp.toPx(), StrokeCap.Round)
+        })
+        Txt(text, hand(22.0), color = Crayon.Ink, lines = 1)
     }
 
 fun Modifier.dashedLine(color: Color = Crayon.Line) = drawBehind {
@@ -128,7 +146,7 @@ fun Paper(
         lineLimits = if (single) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(), cursorBrush = SolidColor(if (ink == Crayon.Ink) Crayon.Blue else ink),
         decorator = { field ->
             Box(Modifier.padding(padding)) {
-                if (state.text.isEmpty()) Txt(placeholder, style, color = if (ink == Crayon.Ink) Color(0xFF6A4C10).copy(alpha = .75f) else ink.copy(alpha = .75f), lines = if (single) 1 else 3)
+                if (state.text.isEmpty()) Txt(placeholder, style, color = if (ink == Crayon.Ink) Color(0xFF5E430C).copy(alpha = .9f) else ink.copy(alpha = .9f), lines = if (single) 1 else 3)
                 field()
             }
         },
