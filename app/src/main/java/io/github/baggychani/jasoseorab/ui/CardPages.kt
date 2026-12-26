@@ -306,7 +306,7 @@ fun ColumnScope.ToolsPage(desk: Desk) {
         }, { Txt("되살리지 못했어요. 핸드폰의 글은 그대로예요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
         if (desk.hasSamples) StripButton("예시 지우기", height = 62.dp) { desk.clearSamples() }
         else if (desk.shelf.projects.isNotEmpty()) Unit else StripButton("예시로 둘러보기", height = 62.dp) { desk.addSamples(); pages.close() }
-        Txt("자소서랍 ${BuildConfig.VERSION_NAME} · 글꼴 히조이체, Pretendard (OFL)", plain(13.5), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)
+        Txt("자소서랍 ${BuildConfig.VERSION_NAME}\n글꼴 오뮤 다예쁨체, 히조이체, Pretendard", plain(13.5), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)
     }
     Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }

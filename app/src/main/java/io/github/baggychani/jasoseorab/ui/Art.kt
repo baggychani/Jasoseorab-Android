@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 
 /** 색연필 조각들. 처음에 한꺼번에 읽어 두어, 서랍을 여는 도중에 그림이 늦게 뜨지 않게 한다. */
 class Art(private val resources: Resources) {
+    val handFont by lazy { handFontFamily(resources) }
     private val pieces = HashMap<Int, ImageBitmap>()
     var ready by mutableStateOf(false); private set
 

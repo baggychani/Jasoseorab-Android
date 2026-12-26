@@ -85,4 +85,4 @@ Android Studio로 설치한 앱은 ‘자소서랍 개발판’이고 아이콘 
 
 ## 글꼴
 
-히조이체와 Pretendard는 SIL Open Font License 1.1을 따른다. 전문은 `app/src/main/assets/licenses`에 있다.
+제목과 버튼에는 [오뮤 다예쁨체](https://noonnu.cc/font_page/1136)를, 본문에는 Pretendard를 쓴다. 안드로이드 10부터는 오뮤 다예쁨체에 없는 기호를 히조이체에서 먼저 찾는다. 글꼴 정보는 [글꼴 안내](app/src/main/assets/licenses/LICENSE.md)에 있다.
