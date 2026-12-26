@@ -1,5 +1,6 @@
 package io.github.baggychani.jasoseorab
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,11 +17,17 @@ class MainActivity : ComponentActivity() {
         val clear = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
         window.isNavigationBarContrastEnforcedCompat = false
-        setContent { Room(app.desk, app.art, app.link, app.update) }
+        setContent { Room(app.desk, app.art, app.link, app.update, app.bell) }
+        if (savedInstanceState == null) opened(intent)
     }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); opened(intent) }
+    /** 마감 알림을 눌러서 열렸다. */
+    private fun opened(intent: Intent) { if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) intent.getStringExtra(Bell.OPEN)?.let { app.bell.opening = it } }
 
     override fun onStart() {
         super.onStart()
+        app.bell.look()
         app.link.awake()
         app.update.awake()
     }

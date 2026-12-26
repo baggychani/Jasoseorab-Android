@@ -48,6 +48,7 @@ class Art(private val resources: Resources) {
             R.drawable.note_cream, R.drawable.note_yellow, R.drawable.tag_yellow, R.drawable.tag_orange, R.drawable.tag_blue,
             R.drawable.btn_blue, R.drawable.btn_cream, R.drawable.btn_yellow, R.drawable.kind_cert, R.drawable.kind_lang, R.drawable.kind_award,
             R.drawable.kind_edu, R.drawable.kind_activity, R.drawable.kind_school,
+            R.drawable.strip_search, R.drawable.card_blue, R.drawable.backup, R.drawable.pc_on, R.drawable.pc_off, R.drawable.pc_busy, R.drawable.pc_warn, R.drawable.pc_turn,
         )
     }
 }

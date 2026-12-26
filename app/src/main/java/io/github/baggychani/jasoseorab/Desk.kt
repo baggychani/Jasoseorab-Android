@@ -3,6 +3,7 @@ package io.github.baggychani.jasoseorab
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.baggychani.jasoseorab.core.Ask
 import io.github.baggychani.jasoseorab.core.ImportResult
 import io.github.baggychani.jasoseorab.core.Material
 import io.github.baggychani.jasoseorab.core.Note
@@ -136,7 +137,8 @@ class Desk(
         val at = p.questions.indexOfFirst { it.id == qid }.takeIf { it >= 0 } ?: return
         val gone = p.questions[at]
         put(p.withQuestions(p.questions.filterNot { it.id == qid }))
-        toast = Toast("문항을 뺐어요") {
+        later("drop/$pid/$qid") { store.drop(pid, qid) } // PC에서도 빼도록 적어 둔다.
+        toast = Toast("문항을 삭제했어요") {
             project(pid)?.let { now -> if (now.question(qid) == null) put(now.withQuestions(now.questions.toMutableList().apply { add(at.coerceAtMost(size), gone) })) }
         }
     }
@@ -194,10 +196,10 @@ class Desk(
         toast = Toast("휴지통에 버렸어요") { restore(item, quiet = true) }
     }
 
-    fun restore(item: TrashItem, quiet: Boolean = false) = act("꺼내지 못했어요") {
+    fun restore(item: TrashItem, quiet: Boolean = false) = act("되돌리지 못했어요") {
         withContext(disk) { store.restore(item) }
         reload()
-        if (!quiet) toast = Toast("서랍에 돌려놓았어요")
+        if (!quiet) toast = Toast("되돌렸어요")
     }
 
     fun purge(item: TrashItem) = act("지우지 못했어요") { withContext(disk) { store.purge(item) }; reload() }
@@ -210,6 +212,14 @@ class Desk(
     suspend fun connect(folderId: String) = withContext(disk) { store.connect(folderId) }
     suspend fun disconnect() = withContext(disk) { store.disconnect() }
     suspend fun standing() = withContext(disk) { store.standing() }
+
+    /** PC와 핸드폰에서 다르게 고친 글 가운데 하나를 고른다. 보여 준 뒤에 글이 바뀌었으면 고르지 않는다. */
+    suspend fun choose(ask: Ask, phone: Boolean) {
+        flush()
+        val done = runCatching { withContext(NonCancellable + disk) { store.choose(ask, phone) } }.getOrDefault(false)
+        runCatching { reload() }
+        toast = Toast(if (done) "고른 글로 맞췄어요" else "그사이에 글이 바뀌었어요. 다시 봐 주세요")
+    }
 
     /** 쓰던 글을 모두 저장하고 PC의 글을 넣는다. 고치는 종이가 펼쳐져 있으면 넣지 않고 null을 돌려준다. */
     suspend fun receive(copy: PcCopy, editing: () -> Boolean): ImportResult? {
@@ -249,7 +259,7 @@ class Desk(
     }
 
     /** 손대지 않은 예시는 바로 지우고, 고쳐 쓴 예시는 휴지통에 둔다. */
-    fun clearSamples() = act("예시를 치우지 못했어요") {
+    fun clearSamples() = act("예시를 지우지 못했어요") {
         val fresh = Samples.make()
         withContext(disk) {
             for (p in shelf.projects) if (Samples.owns(p.id)) store.deleteProject(p.id).let { item ->
@@ -259,6 +269,6 @@ class Desk(
             for (c in shelf.specs) if (Samples.owns(c.id)) store.deleteSpec(c.id).let { item -> if (fresh.specs.any { it.id == c.id && it["name"] == c["name"] && it.notes == c.notes }) store.purge(item) }
         }
         reload()
-        toast = Toast("예시를 치웠어요")
+        toast = Toast("예시를 지웠어요")
     }
 }

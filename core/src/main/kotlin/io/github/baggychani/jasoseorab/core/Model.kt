@@ -122,7 +122,7 @@ value class Material(val json: JsonObject) {
 
     companion object {
         val OLD_FIELDS = listOf("situation" to "상황 · 배경", "action" to "내가 한 일", "result" to "결과 · 수치", "lesson" to "배운 점 · 연결 가치관")
-        private val EMBED = Regex("^\\[\\[(사진|파일): (.+?)(?:\\|(\\d{1,3})%)?]]$")
+        internal val EMBED = Regex("^\\[\\[(사진|파일): (.+?)(?:\\|(\\d{1,3})%)?]]$")
         private val BULLET = Regex("^\\s*- ")
 
         fun new(now: Long) = Material(obj("id" to newId(), "title" to "", "period" to "", "role" to "", "tags" to emptyList<String>(), "situation" to "",
@@ -137,10 +137,10 @@ data class SpecField(val key: String, val label: String, val hint: String = "", 
 enum class SpecKind(val key: String, val label: String, val notes: String, val fields: List<SpecField>) {
     Cert("cert", "자격증", "시험 과목, 취득 과정, 갱신 방법 등", listOf(
         SpecField("name", "자격증명", "예) 정보처리기사"), SpecField("grade", "등급"), SpecField("issuer", "발급 기관", "예) 한국산업인력공단"),
-        SpecField("number", "자격 번호"), SpecField("date", "취득일", type = FieldType.Date), SpecField("expires", "유효 기간 만료일", type = FieldType.Date))),
+        SpecField("number", "자격 번호"), SpecField("date", "취득일", type = FieldType.Date), SpecField("expires", "만료일", type = FieldType.Date))),
     Lang("lang", "어학", "세부 점수(LC/RC 등), 응시 지역 등", listOf(
         SpecField("name", "시험명", "예) TOEIC, OPIc, JLPT"), SpecField("language", "언어", "예) 영어"), SpecField("score", "점수 · 등급", "예) 905 / IH / N2"),
-        SpecField("date", "응시일", type = FieldType.Date), SpecField("expires", "성적 만료일", type = FieldType.Date), SpecField("number", "수험 · 등록 번호"),
+        SpecField("date", "응시일", type = FieldType.Date), SpecField("expires", "만료일", type = FieldType.Date), SpecField("number", "수험 · 등록 번호"),
         SpecField("issuer", "주관 기관", "예) YBM, ACTFL"))),
     Award("award", "수상", "대회 규모, 수상 내용, 팀원 등", listOf(
         SpecField("name", "대회 · 상 이름", "예) 교내 창업 아이디어 경진대회"), SpecField("grade", "상 등급", "예) 최우수상"),
@@ -167,6 +167,9 @@ value class Spec(val json: JsonObject) {
     val updatedAt get() = json.number("updatedAt")
     operator fun get(key: String) = json.text(key)
 
+    /** PC에서 ‘만료 없음’으로 해 둔 스펙. 핸드폰은 보여 주기만 한다. */
+    val noExpiry get() = json.flag("noExpiry")
+
     /** 카드 오른쪽에 크게 보여 줄 값 */
     val headline get() = sequenceOf("score", "grade", "hours").map { json.text(it).trim() }.firstOrNull(String::isNotEmpty) ?: ""
     val isBlank get() = notes.isBlank() && kind.fields.all { json.text(it.key).isBlank() }
@@ -184,7 +187,44 @@ value class Spec(val json: JsonObject) {
     }
 }
 
+// ---------- 글 사이의 사진과 파일 ----------
+/** 소재 글의 한 도막. PC에서 넣은 사진과 파일은 글에 [[사진: 이름|60%]] 한 줄로 적혀 있다. */
+sealed interface Part {
+    /** spare: 사진으로 끝나는 글 밑에 이어 쓰라고 둔 빈 자리 */
+    data class Words(val text: String, val spare: Boolean = false) : Part
+    data class Embed(val line: String, val name: String, val isPhoto: Boolean, val percent: Int) : Part
+}
+
+fun partsOf(text: String): List<Part> {
+    val out = mutableListOf<Part>(); val rows = mutableListOf<String>()
+    fun flush() { if (rows.isNotEmpty()) out += Part.Words(rows.joinToString("\n")); rows.clear() }
+    for (row in text.split('\n')) {
+        val m = Material.EMBED.matchEntire(row)
+        if (m == null) rows += row
+        else { flush(); out += Part.Embed(row, m.groupValues[2], m.groupValues[1] == "사진", m.groupValues[3].toIntOrNull()?.coerceIn(10, 100) ?: 100) }
+    }
+    flush()
+    if (out.last() is Part.Embed) out += Part.Words("", spare = true)
+    return out
+}
+
+/** [partsOf]를 거꾸로 한다. 손대지 않았으면 처음 글과 똑같다. */
+fun textOf(parts: List<Part>) = parts.filterNot { it is Part.Words && it.spare && it.text.isEmpty() }.joinToString("\n") { when (it) { is Part.Words -> it.text; is Part.Embed -> it.line } }
+
 // ---------- 마감 ----------
+/** 마감을 알려 줄 때 하나 */
+data class Reminder(val projectId: String, val name: String, val deadline: String, val daysLeft: Int, val at: LocalDateTime) { val key get() = "$projectId|$deadline|$daysLeft" }
+
+/** 쓰는 중인 지원서만 마감 3일 전, 하루 전, 당일 아침 9시에 알린다. 당일 정오 전에 마감이면 7시에 알린다. */
+fun remindersOf(projects: List<Project>): List<Reminder> = projects.filter { it.status == ProjectStatus.Writing }.flatMap { p ->
+    val day = Deadline.date(p.deadline) ?: return@flatMap emptyList()
+    val end = runCatching { LocalDateTime.parse(p.deadline) }.getOrNull()
+    listOf(3, 1, 0).mapNotNull { left ->
+        val at = day.minusDays(left.toLong()).atTime(if (left == 0 && end != null && end.hour < 12) 7 else 9, 0)
+        Reminder(p.id, p.name, p.deadline, left, at).takeIf { end == null || at < end }
+    }
+}
+
 /** 마감은 빈 글, 2026-12-31, 2026-12-31T18:00 셋 중 하나다. */
 object Deadline {
     fun date(value: String): LocalDate? = runCatching { LocalDate.parse(value.take(10)) }.getOrNull()

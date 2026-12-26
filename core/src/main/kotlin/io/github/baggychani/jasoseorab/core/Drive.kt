@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
@@ -73,6 +74,19 @@ class Drive(private val token: String, private val host: String = "https://www.g
         return bytes
     }
 
+    /** 사진이나 파일을 [to]에 내려받는다. 다 받아 지문까지 맞아야 그 자리에 둔다. */
+    fun save(file: PcFile, to: File) {
+        val tmp = File(to.absoluteFile.parentFile.apply { mkdirs() }, "${to.name}.${newId()}.tmp")
+        try {
+            val sum = MessageDigest.getInstance("MD5")
+            open("/drive/v3/files/${file.id}?alt=media") { input ->
+                tmp.outputStream().use { out -> val part = ByteArray(65536); while (true) { val n = input.read(part); if (n < 0) break; sum.update(part, 0, n); out.write(part, 0, n) } }
+            }
+            if (sum.digest().joinToString("") { "%02x".format(it) } != file.md5) throw DriveTrouble(DriveTrouble.Why.Unsettled, "받는 사이에 바뀜: ${file.name}")
+            if (!tmp.renameTo(to)) throw IOException("파일을 둘 수 없음")
+        } finally { tmp.delete() }
+    }
+
     internal fun makeFolder(name: String): Item =
         Item(parse(post("/drive/v3/files?fields=id,name,mimeType,createdTime", "application/json; charset=UTF-8", obj("name" to name, "mimeType" to FOLDER).stringify().toByteArray())))
 
@@ -102,7 +116,9 @@ class Drive(private val token: String, private val host: String = "https://www.g
 
     private fun post(path: String, type: String, body: ByteArray) = send(path, type, body)
 
-    private fun send(path: String, type: String?, body: ByteArray?): ByteArray {
+    private fun send(path: String, type: String?, body: ByteArray?): ByteArray { var out = ByteArray(0); open(path, type, body) { out = it.readBytes() }; return out }
+
+    private fun open(path: String, type: String? = null, body: ByteArray? = null, take: (InputStream) -> Unit) {
         val link = URI(host + path).toURL().openConnection() as HttpURLConnection
         try {
             link.connectTimeout = 15_000
@@ -118,7 +134,7 @@ class Drive(private val token: String, private val host: String = "https://www.g
                 link.outputStream.use { it.write(body) }
             }
             val code = link.responseCode
-            if (code in 200..299) return link.inputStream.use { it.readBytes() }
+            if (code in 200..299) return link.inputStream.use(take)
             throw refused(code, link.errorStream?.use { it.readBytes() }?.toString(Charsets.UTF_8).orEmpty())
         } catch (e: DriveTrouble) { throw e } catch (e: IOException) {
             link.disconnect() // 잘 끝났을 때는 끊지 않는다. 다음 요청이 이어서 쓴다.
@@ -146,6 +162,18 @@ class Drive(private val token: String, private val host: String = "https://www.g
         const val FOLDER = "application/vnd.google-apps.folder"
         val MD5 = Regex("[0-9a-f]{32}")
         fun md5(bytes: ByteArray) = MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** PC에서 소재나 스펙에 넣어 둔 사진이나 파일 하나 */
+data class PcFile(val name: String, val id: String, val md5: String, val size: Long) {
+    val isPhoto get() = PHOTO.containsMatchIn(name)
+    companion object {
+        // PC판 note-editor.js의 PHOTO와 같다.
+        private val PHOTO = Regex("\\.(png|jpe?g|gif|webp|bmp)$", RegexOption.IGNORE_CASE)
+        /** 핸드폰에 적어 두는 목록. 열쇠는 mat_<소재 ID>나 spec_<스펙 ID>다. */
+        fun write(all: Map<String, List<PcFile>>) = JsonObject(all.mapValues { (_, list) -> json(list.map { obj("name" to it.name, "id" to it.id, "md5" to it.md5, "size" to it.size) }) }).stringify()
+        fun read(text: String): Map<String, List<PcFile>> = (parseJson(text) as JsonObject).let { all -> all.keys.associateWith { k -> all.objects(k).map { PcFile(it.text("name"), it.text("id"), it.text("md5"), it.number("size")) } } }
     }
 }
 
@@ -188,6 +216,13 @@ class PcDrive(private val drive: Drive, private val cache: File) {
         download(wanted.map { it.second }, progress)
         return readCopy(wanted.asSequence().map { (name, item) -> Entry(name, item.size) { fetch(item) } }, binned, mark)
             .also { tidy(folder.items + wanted.map { it.second }) }
+    }
+
+    /** 소재와 스펙에 넣어 둔 사진과 파일의 목록. 내용은 볼 때 받는다. */
+    fun files(folder: PcFolder): Map<String, List<PcFile>> {
+        val owners = drive.inside(folder.items.filter { it.isFolder && it.name == "files" }).filter { it.isFolder && OWNER.matches(it.name) }.associateBy { it.id }
+        return drive.inside(owners.values.toList()).filter { !it.isFolder && it.md5 != null && it.name !in SKIP }.sortedBy { it.name }
+            .groupBy({ owners.getValue(it.parent).name }) { PcFile(it.name, it.id, it.md5!!, it.size) }
     }
 
     /** 아직 드라이브에 없는 글만 새 파일로 올린다. 하나를 올릴 때마다 알려, 중간에 끊겨도 어디까지 올렸는지 안다. */
@@ -239,6 +274,8 @@ class PcDrive(private val drive: Drive, private val cache: File) {
         val MARKERS = listOf("jasoseorab.storage.json", "jasoseol.storage.json")
         val APPS = listOf("Jasoseorab", "Jasoseol")
         val LISTS = listOf("materials.json", "specs.json")
+        val OWNER = Regex("^(mat|spec)_[A-Za-z0-9_-]{1,64}$")
+        val SKIP = listOf("desktop.ini", "Thumbs.db", ".DS_Store")
         const val MAILBOX = "Jasoseorab-Phone"
         val BINNED = Regex("^project-([A-Za-z0-9_-]{1,64})-\\d{4}-\\d\\d-\\d\\dT[0-9-]+Z\\.json$")
     }

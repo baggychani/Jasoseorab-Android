@@ -11,7 +11,9 @@ import java.util.zip.ZipFile
 // PC의 글과 핸드폰의 글을 합친다. '지난번에 가져온 PC의 글'(base)과 비교해 어느 쪽이 고쳤는지 알아낸다.
 
 data class Conflict(val name: String, val question: String)
-data class ImportResult(var added: Int = 0, var updated: Int = 0, var removed: Int = 0, var conflicts: List<Conflict> = emptyList())
+data class ImportResult(var added: Int = 0, var updated: Int = 0, var removed: Int = 0, var conflicts: List<Conflict> = emptyList(),
+    /** 핸드폰에서 버렸지만 PC에서 그 뒤에 고쳐서 다시 가져온 글의 이름 */
+    var returned: List<String> = emptyList())
 
 /** PC판 data 폴더에서 읽어 온 글. 다 읽은 것만 있다. */
 class PcCopy internal constructor(
@@ -96,7 +98,7 @@ internal fun JsonObject.content(): JsonObject = with("updatedAt" to null, "creat
 internal fun JsonObject.projectContent(): JsonObject = content().with("questions" to objects("questions").map { it.content() })
 
 // 앞의 칸이 고른 쪽을 그대로 따라가야 하는 칸. 서식은 그 글과, 첨삭은 답변과 짝이다.
-private val FOLLOWS = mapOf("content" to listOf("comments")) +
+internal val FOLLOWS = mapOf("content" to listOf("comments")) +
     listOf("memo", "notes", "situation", "action", "result", "lesson").associateWith { listOf(it + "Rich") }
 
 private class Fields(val json: JsonObject, val told: JsonObject, val clashed: Set<String>)
@@ -143,17 +145,22 @@ private fun newer(merged: JsonObject, mine: JsonObject, theirs: JsonObject) = wh
 
 internal class MergedProject(val json: JsonObject, val told: JsonObject, val conflicts: List<Question>)
 
-internal fun mergeProject(base: JsonObject?, told: JsonObject?, mine: JsonObject, theirs: JsonObject, link: Link? = null): MergedProject {
+internal fun mergeProject(base: JsonObject?, told: JsonObject?, mine: JsonObject, theirs: JsonObject, link: Link? = null, hides: (String) -> Boolean? = { null }): MergedProject {
     fun JsonObject?.byId() = this?.objects("questions").orEmpty().associateBy { it.text("id") }
     val conflicts = mutableListOf<Question>()
     val baseQ = base.byId(); val toldQ = told.byId(); val mineQ = mine.byId(); val theirsQ = theirs.byId()
-    val order = if (base != null && mineQ.keys.toList() == baseQ.keys.toList()) theirsQ.keys + mineQ.keys else mineQ.keys + theirsQ.keys
+    val order = if (base != null && mineQ.keys.toList() == baseQ.keys.filter(mineQ::contains)) theirsQ.keys + mineQ.keys else mineQ.keys + theirsQ.keys
     val known = mutableListOf<JsonObject>()
     val questions = order.mapNotNull { id ->
         val a = mineQ[id]; val b = theirsQ[id]; val o = baseQ[id]
         when {
-            a == null -> { known += b!!; b.takeIf { o == null || o.content() != b.content() } } // 핸드폰에서 지운 문항
-            b == null -> a.takeIf { o == null || (link?.holds(id) ?: (o.content() != a.content())) }?.also { (toldQ[id] ?: o)?.let(known::add) } // PC에서 지운 문항
+            a == null -> when (hides(id)) { // 핸드폰에 없는 문항
+                true -> null // 핸드폰에서 뺐고, PC에서도 빠지기를 기다린다.
+                false -> b!!.also(known::add) // PC에서 남겨 두었거나 되살렸다.
+                null -> { known += b!!; b.takeIf { link != null || o == null || o.content() != b.content() } } // 백업을 넣을 때만, 지난번에 본 뒤로 그대로면 핸드폰에서 뺀 것으로 본다.
+            }
+            // PC에 없는 문항. 이어져 있으면 PC가 아직 모르는 문항과 답을 기다리는 문항만 남기고, 나머지는 PC에서 뺀 것이다.
+            b == null -> a.takeIf { if (link != null) link.holds(id) || (toldQ[id] ?: o) == null else o == null || o.content() != a.content() }?.also { (toldQ[id] ?: o)?.let(known::add) }
             else -> {
                 val m = mergeFields(o, toldQ[id], a, b, setOf("updatedAt"), link?.let { l -> { key -> l.holds(id, key) } })
                 if ("content" in m.clashed && b.text("content").isNotBlank()) conflicts += Question(b)

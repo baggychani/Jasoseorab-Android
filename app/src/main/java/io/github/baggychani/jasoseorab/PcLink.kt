@@ -12,10 +12,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import io.github.baggychani.jasoseorab.core.Ask
 import io.github.baggychani.jasoseorab.core.Drive
 import io.github.baggychani.jasoseorab.core.DriveTrouble
 import io.github.baggychani.jasoseorab.core.DriveTrouble.Why
 import io.github.baggychani.jasoseorab.core.PcDrive
+import io.github.baggychani.jasoseorab.core.PcFile
 import io.github.baggychani.jasoseorab.core.PcFolder
 import io.github.baggychani.jasoseorab.core.Standing
 import kotlinx.coroutines.CancellationException
@@ -53,6 +55,12 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
     /** 앱을 처음 열었을 때 잇기를 권한 적이 있다. */
     var greeted get() = prefs.getBoolean("greeted", false); set(value) = prefs.edit { putBoolean("greeted", value) }
 
+    /** PC에서 소재와 스펙에 넣어 둔 사진과 파일. 열쇠는 mat_<소재 ID>나 spec_<스펙 ID>다. */
+    var files by mutableStateOf<Map<String, List<PcFile>>>(emptyMap()); private set
+    private val list = File(context.filesDir, "pc-files.json")
+    private val shown = File(context.cacheDir, "files")
+    private val getting = Mutex()
+
     private val cache = File(context.cacheDir, "drive")
     private val turn = Mutex()
     private var token = ""
@@ -66,7 +74,7 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
 
     suspend fun open() {
         linked = desk.connection() != null
-        if (linked) standing = desk.standing()
+        if (linked) { standing = desk.standing(); files = withContext(Dispatchers.IO) { runCatching { PcFile.read(list.readText()) }.getOrDefault(emptyMap()) } }
     }
 
     // ---------- 때에 맞춰 ----------
@@ -99,9 +107,29 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
 
     fun choose(folder: PcFolder) = work { choices = emptyList(); exchange(token, folder) }
 
+    /** 다르게 고친 글 가운데 하나를 고르고, 곧바로 PC에 알린다. */
+    fun pick(ask: Ask, phone: Boolean) = scope.launch { desk.choose(ask, phone); standing = desk.standing(); sync() }
+
+    /** 사진이나 파일을 받아 둔 곳. 한 번 받은 것은 인터넷이 없어도 보인다. */
+    suspend fun fetch(file: PcFile): File = getting.withLock {
+        val to = File(shown, "${file.md5}.${file.name.substringAfterLast('.', "bin").lowercase()}")
+        withContext(Dispatchers.IO) {
+            if (to.isFile) to.setLastModified(System.currentTimeMillis())
+            else {
+                val key = key()
+                try { drive(key).save(file, to) } catch (e: DriveTrouble) { if (e.why != Why.Login) throw e; login.forget(key); drive(key()).save(file, to) }
+                // 오래 보지 않은 것부터 비워 300MB를 넘지 않게 한다.
+                var room = 300L * 1024 * 1024
+                shown.listFiles().orEmpty().sortedByDescending { it.lastModified() }.forEach { room -= it.length(); if (room < 0 && it != to) it.delete() }
+            }
+        }
+        to
+    }
+
     fun unlink() = work("연결을 끊고 있어요") {
         desk.disconnect()
-        linked = false; seen = null; there.clear(); syncedAt = 0; standing = Standing(); account = null
+        linked = false; seen = null; there.clear(); syncedAt = 0; standing = Standing(); account = null; files = emptyMap()
+        withContext(Dispatchers.IO) { list.delete(); shown.deleteRecursively() }
         prefs.edit { remove("account") }
     }
 
@@ -156,10 +184,13 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
             val result = desk.receive(copy, editing)
             if (result != null) {
                 seen = copy.mark; pcListens = copy.takesNotes
-                if (link != null && result.added + result.updated + result.removed > 0) desk.toast = Toast("PC의 새 글을 넣었어요")
+                if (result.returned.isNotEmpty()) desk.toast = Toast("PC에서 그 뒤에 고친 글이라 버리지 않았어요\n${result.returned.joinToString(", ")}")
+                else if (link != null && result.added + result.updated + result.removed > 0) desk.toast = Toast("PC의 새 글을 넣었어요")
             }
         }
         send(pc)
+        val found = withContext(Dispatchers.IO) { pc.files(folder).also { if (it != files) list.writeText(PcFile.write(it)) } }
+        files = found
         syncedAt = System.currentTimeMillis()
     }
 

@@ -1,10 +1,14 @@
 package io.github.baggychani.jasoseorab.ui
 
+import android.Manifest
 import android.content.Context
+import android.os.Build
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -36,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -74,11 +80,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import io.github.baggychani.jasoseorab.Bell
 import io.github.baggychani.jasoseorab.Desk
 import io.github.baggychani.jasoseorab.PcLink
 import io.github.baggychani.jasoseorab.R
@@ -87,15 +95,18 @@ import io.github.baggychani.jasoseorab.Update
 import io.github.baggychani.jasoseorab.core.Deadline
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.ProjectStatus
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.min
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+val LocalBell = compositionLocalOf<Bell> { error("알림이 없음") }
 
 /** 서랍장이 있는 방. 벽과 바닥, 서랍장, 뽑아 놓은 종이까지 화면 전부다. */
 @Composable
-fun Room(desk: Desk, art: Art, link: PcLink, update: Update) {
+fun Room(desk: Desk, art: Art, link: PcLink, update: Update, bell: Bell) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val outside = LocalDensity.current
         val rem = min(constraints.maxWidth.toFloat(), 440 * outside.density) / 39
@@ -104,12 +115,13 @@ fun Room(desk: Desk, art: Art, link: PcLink, update: Update) {
         CompositionLocalProvider(
             LocalDensity provides Density(rem / 10, outside.fontScale.coerceIn(.9f, 1.3f)),
             LocalArt provides art,
+            LocalBell provides bell,
             LocalTextSelectionColors provides TextSelectionColors(Crayon.Blue, Crayon.Yellow.copy(alpha = .55f)),
         ) {
             if (desk.failed) Failed(desk)
             else {
                 val shown by animateFloatAsState(if (art.ready && desk.ready) 1f else 0f, tween(250), label = "방")
-                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, update, frame) }
+                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, update, bell, frame) }
             }
         }
     }
@@ -129,7 +141,7 @@ private fun BoxScope.Failed(desk: Desk) {
 private fun onWall() = if (isSystemInDarkTheme()) Crayon.Night else Crayon.Ink
 
 @Composable
-private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
+private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: Frame) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
@@ -156,6 +168,19 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
     // 처음 열면 PC와 잇는 종이부터 보여 준다. 새 버전 소식은 서랍장 앞에 있을 때만 펼치고, 쓰는 중에는 끼어들지 않는다.
     LaunchedEffect(Unit) { if (!link.greeted && !link.linked) { delay(500); if (pages.stack.isEmpty()) pages.open(Page.Drive) } else if (update.news.isNotEmpty()) { delay(500); if (pages.stack.isEmpty() && !cabinet.open) pages.open(Page.News) } }
     LaunchedEffect(update.knocks) { if (update.knocks > 0 && (link.greeted || link.linked)) { delay(700); if (pages.stack.isEmpty() && !cabinet.open && update.news.isEmpty()) pages.open(Page.Update) } }
+    // 마감이 바뀌면 알림도 다시 잡는다. 알려도 되는지는 알릴 마감이 생긴 뒤, 서랍장 앞에 있을 때 한 번만 묻는다.
+    val dues = desk.shelf.projects.map { listOf(it.id, it.name, it.status, it.deadline) }
+    LaunchedEffect(dues) { bell.tick() }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { bell.tick() }
+    val free = pages.stack.isEmpty() && (link.greeted || link.linked)
+    LaunchedEffect(dues, free) { if (free && Build.VERSION.SDK_INT >= 33 && bell.shouldAsk()) { delay(700); bell.nowAsked(); allow.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+    // 마감 알림을 누르면 그 지원서를 펼친다. 쓰던 글은 저장하고 덮는다.
+    LaunchedEffect(bell.opening) {
+        val id = bell.opening ?: return@LaunchedEffect
+        snapshotFlow { desk.receiving }.first { !it }
+        bell.opening = null
+        if (desk.project(id) != null && pages.top?.page != Page.App(id)) { pages.closeAll(); cabinet.go(Drawer.Apps, true); pages.open(Page.App(id)) }
+    }
     // 서랍을 한 번도 열어 보지 않았으면, 첫 칸이 한 번 달싹여 당길 수 있다고 알려 준다.
     val hints = remember { context.getSharedPreferences("room", Context.MODE_PRIVATE) }
     LaunchedEffect(Unit) { delay(900); if (!calm && !hints.getBoolean("opened", false) && cabinet.p == 0f && !cabinet.open && pages.stack.isEmpty()) cabinet.go(Drawer.Apps, false, 1.5f) }
@@ -212,21 +237,23 @@ private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: P
     }.then(if (idle) Modifier else Modifier.clearAndSetSemantics { })) {
         Box(Modifier.align(Alignment.TopCenter).size(390.dp, 720.dp).graphicsLayer { translationY = f.oy; scaleX = f.k; scaleY = f.k; transformOrigin = TransformOrigin(.5f, 0f) }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = c.wallShown }) {
-                Row(Modifier.offset(18.dp, 10.dp).size(354.dp, 54.dp).press(idle) { pages.open(Page.Find, it) }.art(R.drawable.strip).padding(start = 18.dp, end = 12.dp),
+                Row(Modifier.offset(18.dp, 10.dp).size(292.dp, 54.dp).press(idle) { pages.open(Page.Find, it) }.art(R.drawable.strip_search).padding(start = 18.dp, end = 12.dp),
                     Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
                     Pic(R.drawable.search, Modifier.size(30.dp))
                     Txt("답변과 소재 찾기", plain(16.0), Modifier.weight(1f), color = Crayon.Soft, lines = 1)
-                    LinkTag(link, idle) { pages.open(Page.Drive, it) }
                 }
+                LinkPic(link, idle, pages.calm, Modifier.offset(317.dp, 8.dp)) { pages.open(Page.Drive, it) }
                 Kongi(Modifier.offset(8.dp, 60.dp).size(168.dp, 140.dp), night, awake = idle && pages.stack.isEmpty())
                 Memo(desk, link, c, pages, idle, Modifier.offset(189.dp, 67.dp))
             }
             Box(Modifier.offset(0.dp, 178.dp).size(390.dp, 520.dp).art(R.drawable.cab))
             val junk = desk.shelf.trash.size
-            Box(Modifier.offset(146.dp, 607.dp).size(96.dp, 90.dp).semantics { contentDescription = if (junk > 0) "휴지통, ${junk}개" else "휴지통" }.press(idle) { pages.open(Page.Trash, it) }) {
+            Box(Modifier.offset(101.dp, 603.dp).size(90.dp, 90.dp).semantics { contentDescription = if (junk > 0) "휴지통, ${junk}개" else "휴지통" }.press(idle) { pages.open(Page.Trash, it) }) {
                 Pic(if (junk > 0) R.drawable.bin else R.drawable.bin_empty, Modifier.size(90.dp))
             }
-            Txt(if (junk > 0) "휴지통 $junk" else "휴지통", hand(16.0, 1.0), Modifier.offset(236.dp, 675.dp).clearAndSetSemantics { }, color = onWall(), lines = 1)
+            Txt(if (junk > 0) "휴지통 $junk" else "휴지통", hand(16.0, 1.0), Modifier.offset(101.dp, 695.dp).width(90.dp).clearAndSetSemantics { }, color = onWall(), lines = 1, align = TextAlign.Center)
+            Box(Modifier.offset(200.dp, 603.dp).size(90.dp, 90.dp).semantics { contentDescription = "백업" }.press(idle) { pages.open(Page.Tools, it) }) { Pic(R.drawable.backup, Modifier.size(90.dp)) }
+            Txt("백업", hand(16.0, 1.0), Modifier.offset(200.dp, 695.dp).width(90.dp).clearAndSetSemantics { }, color = onWall(), lines = 1, align = TextAlign.Center)
             if (update.found != null) Box(Modifier.offset(12.dp, 680.dp).graphicsLayer { alpha = c.wallShown }.press(idle, "새 버전 보기") { pages.open(Page.Update, it) }.padding(4.dp)) { Tag("새 버전", art = R.drawable.tag_yellow, width = 92.dp, height = 36.dp) }
         }
     }
@@ -249,7 +276,7 @@ private fun Memo(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enabled: Bo
             Txt(near.first.name, plain(14.5, 1.35, 600), color = Crayon.Ink, lines = 1)
             Txt(Deadline.describe(near.first.deadline), plain(14.5, 1.35, 600), color = Crayon.Ink, lines = 1)
         } else {
-            Txt(if (alone) "구글 드라이브로\nPC와 이을까요?" else if (desk.shelf.projects.isEmpty()) "첫 지원서를\n써 볼까요?" else "다가오는\n마감이 없어요", hand(22.0, 1.3), Modifier.padding(top = 6.dp), color = Crayon.Ink, lines = 2)
+            Txt(if (alone) "PC에서 쓴 글을\n가져올까요?" else if (desk.shelf.projects.isEmpty()) "첫 지원서를\n써 볼까요?" else "다가오는\n마감이 없어요", hand(22.0, 1.3), Modifier.padding(top = 6.dp), color = Crayon.Ink, lines = 2)
         }
     }
 }

@@ -3,6 +3,9 @@ package io.github.baggychani.jasoseorab.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.DialogInterface
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,47 +78,49 @@ fun ColumnScope.AppPage(desk: Desk, id: String) {
     val context = LocalContext.current
     val p = desk.project(id) ?: return Gone()
     Grab {
+        // 이름과 마감을 누르면 바로 고친다. 연필은 고칠 수 있다는 표시다.
         val top = remember { Place() }
-        Row(Modifier.fillMaxWidth().place(top), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Txt(p.name, hand(29.0), Modifier.weight(1f).semantics { heading() }, lines = 2)
-            DueTag(p)
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val due = Deadline.describe(p.deadline).let { if (it.isEmpty()) "마감 미정" else "$it 마감" }
-            Txt(listOf(p.role, due).filter(String::isNotBlank).joinToString(" · "), plain(15.0, 1.5), Modifier.weight(1f), lines = 2)
-            Link("정보 고치기") { pages.open(Page.EditApp(id), top.rect) }
+        Column(Modifier.fillMaxWidth().place(top).press(label = "정보 고치기") { pages.open(Page.EditApp(id), top.rect) }) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                Txt(p.name, hand(29.0), Modifier.weight(1f).semantics { heading() }, lines = 2)
+                DueTag(p)
+                Glyph(R.drawable.ic_edit, "정보 고치기") { pages.open(Page.EditApp(id), top.rect) }
+            }
+            // 마감이 없거나, 이미 낸 지원서의 지난 마감은 적지 않는다.
+            val over = p.status.isSubmitted && (Deadline.daysLeft(p.deadline, today()) ?: 0) < 0
+            val due = if (over) "" else Deadline.describe(p.deadline).let { if (it.isEmpty()) "" else "$it 마감" }
+            val info = listOf(p.role, due).filter(String::isNotBlank).joinToString(" · ")
+            if (info.isNotEmpty()) Txt(info, plain(15.0, 1.5), lines = 2)
         }
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 6.dp, bottom = 20.dp)) {
         itemsIndexed(p.questions, key = { _, q -> q.id }) { i, q ->
-            val block = remember { Place() }
-            Column(Modifier.padding(bottom = 20.dp).place(block).press(label = "답변 쓰기") { pages.open(Page.Answer(id, q.id), it) }) {
+            Column(Modifier.padding(bottom = 20.dp).press(label = "답변 쓰기") { pages.open(Page.Answer(id, q.id), it) }) {
                 Row(Modifier.padding(bottom = 9.dp), Arrangement.spacedBy(10.dp)) {
                     Number(i + 1, art = if (i % 2 == 0) Crayon.Yellow else Crayon.Blue)
                     Txt(titleOf(q, i), hand(19.0), Modifier.weight(1f))
                 }
-                if (q.isEmpty) Txt("아직 쓰지 않은 답변이에요.", plain(15.0), color = Crayon.Faint) else Txt(q.content, plain(16.0, 1.75))
+                if (q.isEmpty) Txt("눌러서 쓰기", plain(15.0), color = Crayon.Faint) else Txt(q.content, plain(16.0, 1.75))
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     val limit = p.limitOf(q)
                     val state = if (q.isEmpty) limit.describe() else limit.progress(q.content)
                     Txt(state, plain(14.0), Modifier.weight(1f), color = if (limit.isOver(q.content)) Crayon.Over else Crayon.Soft, lines = 1)
-                    if (!q.isEmpty) Link("복사") { context.copy(q.content); desk.toast = Toast("답변을 복사했어요") }
-                    Link(if (q.isEmpty) "쓰기" else "고치기") { pages.open(Page.Answer(id, q.id), block.rect) }
+                    if (!q.isEmpty) CopyGlyph(q.content, "답변 복사")
                 }
             }
         }
-        item(key = "add") { StripButton("문항 더하기", height = 62.dp) { pages.open(Page.AddQuestions(id), it) } }
         item(key = "send") {
+            Link("+ 문항 추가") { pages.open(Page.AddQuestions(id)) }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween) {
                 Link("파일로 내보내기") { context.shareProject(p) }
                 Link("이 지원서 버리기", color = Crayon.Over) { pages.toss { desk.toss(TrashKind.Project, id) } }
             }
         }
     }
-    Acts { Btn("도로 꽂기", R.drawable.btn_blue) { pages.close() } }
+    Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }
 
-/** 보고 있던 것이 사라졌을 때. 종이를 도로 넣는다. */
+/** 보고 있던 것이 사라졌을 때. 종이를 닫는다. */
 @Composable
 fun ColumnScope.Gone() {
     val pages = LocalPages.current
@@ -174,15 +179,15 @@ fun ColumnScope.AnswerPage(desk: Desk, pid: String, first: String) {
         }
         Link("되돌리기", enabled = field.undoState.canUndo) { field.undoState.undo() }
         Link("다시", enabled = field.undoState.canRedo) { field.undoState.redo() }
-        if (typing) Link("다 썼어요") { focus.clearFocus() }
+        if (typing) Link("완료") { focus.clearFocus() }
     }
     if (!typing) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.SpaceBetween) {
             Link("지난 글") { pages.open(Page.Past(pid, qid)) }
-            Link("답변 복사", enabled = text.isNotBlank()) { context.copy(text); desk.toast = Toast("답변을 복사했어요") }
+            CopyGlyph(text, "답변 복사")
             Link("문항 고치기") { pages.open(Page.EditQuestion(pid, qid)) }
         }
-        Acts { Btn("도로 넣기", R.drawable.btn_blue) { pages.close() } }
+        Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
     }
     // 빈 답변을 열면 바로 쓸 수 있게 키보드를 올린다.
     val sheet = LocalSheet.current
@@ -241,9 +246,9 @@ fun ColumnScope.EditQuestionPage(desk: Desk, pid: String, qid: String) {
         Line("문항") { Paper(title, "예) 지원 동기", plain(16.0, 1.5), Modifier.fillMaxWidth()) }
         Line("질문 원문") { Paper(prompt, "공고에 적힌 질문", plain(16.0, 1.6), Modifier.fillMaxWidth()) }
         LimitEditor(p.limitOf(q)) { now()?.let { cur -> desk.put(pid, cur.edit(limit = it)) } }
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.Center) { Link("이 문항 빼기", color = Crayon.Over) { pages.shut(Page.Answer(pid, qid)); pages.close(); desk.removeQuestion(pid, qid) } }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.Center) { Link("이 문항 삭제", color = Crayon.Over) { pages.shut(Page.Answer(pid, qid)); pages.close(); desk.removeQuestion(pid, qid) } }
     }
-    Acts { Btn("다 됐어요", R.drawable.btn_blue) { pages.close() } }
+    Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }
 
 /** 분량 기준. 고른 즉시 반영된다. */
@@ -269,12 +274,12 @@ fun ColumnScope.AddQuestionsPage(desk: Desk, pid: String) {
     val pages = LocalPages.current
     val p = desk.project(pid) ?: return Gone()
     val text = rememberTextFieldState()
-    Grab { Txt("문항 더하기", hand(29.0), Modifier.semantics { heading() }) }
+    Grab { Txt("문항 추가", hand(29.0), Modifier.semantics { heading() }) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) { QuestionPaste(text, p.defaultLimit) }
     val found = read(text.text.toString(), p.defaultLimit)
     Acts {
-        Btn("그만두기") { pages.close() }
-        Btn(if (found.size > 1) "${found.size}개 더하기" else "더하기", R.drawable.btn_blue, found.isNotEmpty()) {
+        Btn("취소") { pages.close() }
+        Btn(if (found.size > 1) "${found.size}개 추가" else "추가", R.drawable.btn_blue, found.isNotEmpty()) {
             desk.project(pid)?.let { desk.put(it.withQuestions(it.questions + found)) }
             pages.close()
         }
@@ -317,8 +322,8 @@ fun ColumnScope.NewAppPage(desk: Desk) {
         Txt("문항에 글자 수가 적혀 있으면 그 기준을 먼저 써요.", plain(14.0), Modifier.padding(top = 6.dp, bottom = 16.dp), color = Crayon.Soft)
     }
     Acts {
-        Btn("그만두기") { pages.close() }
-        Btn("서랍에 넣기", R.drawable.btn_blue, name.text.isNotBlank()) {
+        Btn("취소") { pages.close() }
+        Btn("저장", R.drawable.btn_blue, name.text.isNotBlank()) {
             val list = read(questions.text.toString(), limit).ifEmpty { listOf(Question.new("", limit)) }
             val p = Project.new(name.text.toString().trim(), role.text.toString().trim(), due, limit, list)
             desk.put(p)
@@ -343,25 +348,36 @@ fun ColumnScope.EditAppPage(desk: Desk, id: String) {
         Txt("진행 상태", hand(16.0), Modifier.padding(top = 16.dp, bottom = 6.dp), color = Crayon.Blue)
         Choices(ProjectStatus.entries, p.status, { it.label }) { s -> desk.project(id)?.let { desk.put(it.edit(status = s)) } }
         LimitEditor(p.defaultLimit) { l -> desk.project(id)?.let { desk.put(it.edit(limit = l)) } }
-        Txt("새로 더하는 문항에 쓰는 기준이에요. 이미 있는 문항은 바뀌지 않아요.", plain(14.0), Modifier.padding(top = 6.dp, bottom = 16.dp), color = Crayon.Soft)
+        Txt("새로 추가하는 문항에 쓰는 기준이에요. 이미 있는 문항은 바뀌지 않아요.", plain(14.0), Modifier.padding(top = 6.dp, bottom = 16.dp), color = Crayon.Soft)
     }
-    Acts { Btn("다 됐어요", R.drawable.btn_blue) { pages.close() } }
+    Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }
 
 @Composable
 private fun DueLine(value: String, change: (String) -> Unit) {
     val context = LocalContext.current
-    Line("마감", trailing = { if (value.isNotEmpty()) Link("지우기") { change("") } }) {
+    val bell = LocalBell.current
+    Line("마감") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Link(Deadline.date(value)?.let { Deadline.describe(it.toString()) } ?: "날짜 고르기") { context.pickDate(value.take(10)) { d -> change(if (Deadline.time(value).isEmpty()) "$d" else "${d}T${Deadline.time(value)}") } }
-            if (value.isNotEmpty()) Link(Deadline.time(value).ifEmpty { "시각 더하기" }) { context.pickTime(Deadline.time(value)) { change(value.take(10) + "T" + it) } }
+            Pick(Deadline.date(value)?.let { Deadline.describe(it.toString()) } ?: "", "마감 날짜", Modifier.weight(1f)) {
+                context.pickDate(value.take(10), clear = { change("") }) { d -> change(if (Deadline.time(value).isEmpty()) "$d" else "${d}T${Deadline.time(value)}") }
+            }
+            if (value.isNotEmpty()) Pick(Deadline.time(value), "마감 시간", hint = "시간") { context.pickTime(Deadline.time(value)) { change(value.take(10) + "T" + it) } }
         }
+    }
+    if (value.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        val shut = bell.on && !bell.allowed && bell.asked
+        Txt(if (!bell.on) "마감 알림을 모두 꺼 두었어요." else if (shut) "핸드폰 설정에서 알림이 꺼져 있어요." else "3일 전, 하루 전, 당일 아침에 알려 드려요.", plain(14.0), Modifier.weight(1f), color = Crayon.Soft)
+        if (shut) Link("설정 열기") { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+        else Link(if (bell.on) "알림 끄기" else "알림 켜기") { bell.turn(!bell.on) }
     }
 }
 
-fun Context.pickDate(value: String, pick: (LocalDate) -> Unit) {
+fun Context.pickDate(value: String, clear: () -> Unit, pick: (LocalDate) -> Unit) {
     val at = Deadline.date(value) ?: LocalDate.now()
-    DatePickerDialog(this, { _, y, m, d -> pick(LocalDate.of(y, m + 1, d)) }, at.year, at.monthValue - 1, at.dayOfMonth).show()
+    val dialog = DatePickerDialog(this, { _, y, m, d -> pick(LocalDate.of(y, m + 1, d)) }, at.year, at.monthValue - 1, at.dayOfMonth)
+    if (value.isNotEmpty()) dialog.setButton(DialogInterface.BUTTON_NEUTRAL, "지우기") { _, _ -> clear() }
+    dialog.show()
 }
 
 private fun Context.pickTime(value: String, pick: (String) -> Unit) {
