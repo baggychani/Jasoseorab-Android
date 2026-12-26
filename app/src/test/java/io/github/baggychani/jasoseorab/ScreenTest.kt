@@ -153,6 +153,7 @@ class ScreenTest {
     private fun tour(prefix: String) {
         rule.runOnUiThread { app.desk.addSamples() }
         saved()
+        rule.onNodeWithContentDescription("콩이와 놀기").assertDoesNotExist()
         shot("$prefix-1-서랍장")
         tap("지원서")
         shot("$prefix-2-지원서 서랍")

@@ -215,6 +215,8 @@ private fun BarColors(light: Boolean) {
 }
 
 // ---------- 벽과 서랍장 ----------
+private const val SHOW_KONGI = false
+
 private fun DrawScope.tile(image: ImageBitmap, top: Float, width: Float, height: Float) {
     val s = 440.dp.toPx() / image.width
     translate(0f, top) { scale(s, Offset.Zero) { drawRect(ShaderBrush(ImageShader(image, TileMode.Repeated, TileMode.Repeated)), Offset(-width * .3f / s, 0f), Size(width * 1.6f / s, height / s)) } }
@@ -243,7 +245,9 @@ private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: P
                     Txt("답변과 소재 찾기", plain(16.0), Modifier.weight(1f), color = Crayon.Soft, lines = 1)
                 }
                 LinkPic(link, idle, pages.calm, Modifier.offset(317.dp, 8.dp)) { pages.open(Page.Drive, it) }
-                Kongi(Modifier.offset(8.dp, 60.dp).size(168.dp, 140.dp), night, awake = idle && pages.stack.isEmpty())
+                if (SHOW_KONGI) {
+                    Kongi(Modifier.offset(8.dp, 60.dp).size(168.dp, 140.dp), night, awake = idle && pages.stack.isEmpty())
+                }
                 Memo(desk, link, c, pages, idle, Modifier.offset(189.dp, 67.dp))
             }
             Box(Modifier.offset(0.dp, 178.dp).size(390.dp, 520.dp).art(R.drawable.cab))
