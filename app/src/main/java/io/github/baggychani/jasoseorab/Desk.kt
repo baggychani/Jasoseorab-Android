@@ -138,7 +138,7 @@ class Desk(
         val gone = p.questions[at]
         put(p.withQuestions(p.questions.filterNot { it.id == qid }))
         later("drop/$pid/$qid") { store.drop(pid, qid) } // PC에서도 빼도록 적어 둔다.
-        toast = Toast("문항을 뺐어요") {
+        toast = Toast("문항을 삭제했어요") {
             project(pid)?.let { now -> if (now.question(qid) == null) put(now.withQuestions(now.questions.toMutableList().apply { add(at.coerceAtMost(size), gone) })) }
         }
     }
@@ -196,10 +196,10 @@ class Desk(
         toast = Toast("휴지통에 버렸어요") { restore(item, quiet = true) }
     }
 
-    fun restore(item: TrashItem, quiet: Boolean = false) = act("꺼내지 못했어요") {
+    fun restore(item: TrashItem, quiet: Boolean = false) = act("되돌리지 못했어요") {
         withContext(disk) { store.restore(item) }
         reload()
-        if (!quiet) toast = Toast("서랍에 돌려놓았어요")
+        if (!quiet) toast = Toast("되돌렸어요")
     }
 
     fun purge(item: TrashItem) = act("지우지 못했어요") { withContext(disk) { store.purge(item) }; reload() }
@@ -259,7 +259,7 @@ class Desk(
     }
 
     /** 손대지 않은 예시는 바로 지우고, 고쳐 쓴 예시는 휴지통에 둔다. */
-    fun clearSamples() = act("예시를 치우지 못했어요") {
+    fun clearSamples() = act("예시를 지우지 못했어요") {
         val fresh = Samples.make()
         withContext(disk) {
             for (p in shelf.projects) if (Samples.owns(p.id)) store.deleteProject(p.id).let { item ->
@@ -269,6 +269,6 @@ class Desk(
             for (c in shelf.specs) if (Samples.owns(c.id)) store.deleteSpec(c.id).let { item -> if (fresh.specs.any { it.id == c.id && it["name"] == c["name"] && it.notes == c.notes }) store.purge(item) }
         }
         reload()
-        toast = Toast("예시를 치웠어요")
+        toast = Toast("예시를 지웠어요")
     }
 }

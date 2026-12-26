@@ -107,7 +107,7 @@ private fun Embedded(link: PcLink, owner: String, part: Part.Embed) {
     val pages = LocalPages.current
     val file = link.files[owner]?.find { it.name == part.name }
     val open = { at: Rect -> pages.open(Page.Look(owner, part.name), at) }
-    val missing = if (link.linked) "아직 PC에서 올라오지 않았어요" else "PC와 이으면 보여요"
+    val missing = if (link.linked) "아직 PC에서 올라오지 않았어요" else "PC와 연동하면 보여요"
     if (!part.isPhoto) return FileRow(part.name, file?.let { sizeOf(it.size) } ?: missing, open)
     var trouble by remember { mutableStateOf<String?>(null) }
     // 아주 큰 사진은 눌렀을 때만 받는다.
@@ -132,7 +132,7 @@ fun sizeOf(bytes: Long) = when { bytes >= 1024 * 1024 -> "%.1fMB".format(bytes /
 
 private fun why(e: Throwable) = when ((e as? DriveTrouble)?.why) {
     DriveTrouble.Why.Offline -> "인터넷이 되면 보여요"
-    DriveTrouble.Why.Login, DriveTrouble.Why.Permission -> "‘PC와 잇기’에서 다시 허용해 주세요"
+    DriveTrouble.Why.Login, DriveTrouble.Why.Permission -> "‘PC 연동’에서 다시 허용해 주세요"
     DriveTrouble.Why.Unsettled -> "PC에서 바뀌었어요. ‘지금 맞추기’를 눌러 주세요"
     DriveTrouble.Why.Busy -> "드라이브가 잠시 바빠요"
     else -> "열 수 없는 파일이에요"
@@ -154,7 +154,7 @@ fun ColumnScope.LookPage(link: PcLink, page: Page.Look) {
     Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), Alignment.Center) {
         val here = got?.getOrNull()
         when {
-            file == null -> Say(if (link.linked) "아직 PC에서 올라오지 않았어요.\nPC 자소서랍과 드라이브가 켜져 있는지 봐 주세요." else "PC와 이으면 볼 수 있어요.")
+            file == null -> Say(if (link.linked) "아직 PC에서 올라오지 않았어요.\nPC 자소서랍과 드라이브가 켜져 있는지 봐 주세요." else "PC와 연동하면 볼 수 있어요.")
             got == null -> Say("받고 있어요  ${sizeOf(file.size)}")
             here == null -> Column(horizontalAlignment = Alignment.CenterHorizontally) { Say(why(got!!.exceptionOrNull()!!)); Link("다시 받기") { turn++ } }
             else -> Leaves(here, file)

@@ -1,6 +1,7 @@
 package io.github.baggychani.jasoseorab.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -36,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -44,6 +46,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -89,6 +93,26 @@ fun RowScope.Btn(text: String, @DrawableRes art: Int = R.drawable.btn_cream, ena
 fun Link(text: String, modifier: Modifier = Modifier, color: Color = Crayon.Blue, enabled: Boolean = true, onClick: () -> Unit) =
     Box(modifier.heightIn(min = 44.dp).press(enabled) { onClick() }.padding(horizontal = 4.dp), Alignment.Center) {
         Txt(text, plain(15.0, 1.3, 700), color = if (enabled) color else color.copy(alpha = .35f))
+    }
+
+/** 그림만 있는 작은 버튼 */
+@Composable
+fun Glyph(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+    Box(modifier.size(44.dp).semantics { contentDescription = label }.press(enabled) { onClick() }, Alignment.Center) {
+        Image(painterResource(icon), null, Modifier.size(20.dp), alpha = if (enabled) .8f else .25f, colorFilter = ColorFilter.tint(Crayon.Soft))
+    }
+
+@Composable
+fun CopyGlyph(text: String, label: String = "복사", modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    Glyph(R.drawable.ic_copy, label, modifier, text.isNotBlank()) { context.copy(text) }
+}
+
+/** 누르면 고르는 창이 뜨는 칸 */
+@Composable
+fun Pick(text: String, label: String, modifier: Modifier = Modifier, hint: String = "눌러서 고르기", onClick: () -> Unit) =
+    Box(modifier.heightIn(min = 44.dp).semantics { contentDescription = label }.press { onClick() }, Alignment.CenterStart) {
+        Txt(text.ifEmpty { hint }, plain(16.0, 1.4, 600), color = if (text.isEmpty()) Crayon.Faint else LocalInk.current, lines = 1)
     }
 
 @Composable
@@ -146,7 +170,7 @@ fun Paper(
         lineLimits = if (single) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(), cursorBrush = SolidColor(if (ink == Crayon.Ink) Crayon.Blue else ink),
         decorator = { field ->
             Box(Modifier.padding(padding)) {
-                if (state.text.isEmpty()) Txt(placeholder, style, color = if (ink == Crayon.Ink) Color(0xFF5E430C).copy(alpha = .9f) else ink.copy(alpha = .9f), lines = if (single) 1 else 3)
+                if (state.text.isEmpty()) Txt(placeholder, style, color = if (ink == Crayon.Ink) Crayon.Faint else ink.copy(alpha = .5f), lines = if (single) 1 else 3)
                 field()
             }
         },

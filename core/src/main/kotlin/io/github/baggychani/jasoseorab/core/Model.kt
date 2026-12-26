@@ -137,10 +137,10 @@ data class SpecField(val key: String, val label: String, val hint: String = "", 
 enum class SpecKind(val key: String, val label: String, val notes: String, val fields: List<SpecField>) {
     Cert("cert", "자격증", "시험 과목, 취득 과정, 갱신 방법 등", listOf(
         SpecField("name", "자격증명", "예) 정보처리기사"), SpecField("grade", "등급"), SpecField("issuer", "발급 기관", "예) 한국산업인력공단"),
-        SpecField("number", "자격 번호"), SpecField("date", "취득일", type = FieldType.Date), SpecField("expires", "유효 기간 만료일", type = FieldType.Date))),
+        SpecField("number", "자격 번호"), SpecField("date", "취득일", type = FieldType.Date), SpecField("expires", "만료일", type = FieldType.Date))),
     Lang("lang", "어학", "세부 점수(LC/RC 등), 응시 지역 등", listOf(
         SpecField("name", "시험명", "예) TOEIC, OPIc, JLPT"), SpecField("language", "언어", "예) 영어"), SpecField("score", "점수 · 등급", "예) 905 / IH / N2"),
-        SpecField("date", "응시일", type = FieldType.Date), SpecField("expires", "성적 만료일", type = FieldType.Date), SpecField("number", "수험 · 등록 번호"),
+        SpecField("date", "응시일", type = FieldType.Date), SpecField("expires", "만료일", type = FieldType.Date), SpecField("number", "수험 · 등록 번호"),
         SpecField("issuer", "주관 기관", "예) YBM, ACTFL"))),
     Award("award", "수상", "대회 규모, 수상 내용, 팀원 등", listOf(
         SpecField("name", "대회 · 상 이름", "예) 교내 창업 아이디어 경진대회"), SpecField("grade", "상 등급", "예) 최우수상"),
@@ -166,6 +166,9 @@ value class Spec(val json: JsonObject) {
     val notes get() = json.text("notes")
     val updatedAt get() = json.number("updatedAt")
     operator fun get(key: String) = json.text(key)
+
+    /** PC에서 ‘만료 없음’으로 해 둔 스펙. 핸드폰은 보여 주기만 한다. */
+    val noExpiry get() = json.flag("noExpiry")
 
     /** 카드 오른쪽에 크게 보여 줄 값 */
     val headline get() = sequenceOf("score", "grade", "hours").map { json.text(it).trim() }.firstOrNull(String::isNotEmpty) ?: ""

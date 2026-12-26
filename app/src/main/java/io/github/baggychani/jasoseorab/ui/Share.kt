@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.text
@@ -20,7 +21,11 @@ import io.github.baggychani.jasoseorab.core.JasoseoFile
 import io.github.baggychani.jasoseorab.core.Project
 import java.io.File
 
-fun Context.copy(text: String) = getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("자소서랍", text))
+/** 안드로이드 13부터는 핸드폰이 복사했다고 직접 알려 준다. 겹치지 않게 그 전 버전에서만 우리가 알린다. */
+fun Context.copy(text: String) {
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("자소서랍", text))
+    if (Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(this, "복사했어요", android.widget.Toast.LENGTH_SHORT).show()
+}
 
 /** PC판이 여는 .jasoseo 파일을 만들어 카카오톡, 드라이브 같은 앱으로 넘긴다. */
 fun Context.shareProject(p: Project) {

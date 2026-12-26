@@ -34,7 +34,8 @@ object Crayon {
     val Blue = Color(0xFF2E469E)
     val Cream = Color(0xFFFFFAF0)
     val Line = Color(0xFFD9C294)
-    val Faint = Color(0xFF55461F)
+    /** 아직 쓰지 않은 칸의 글씨. 쓴 글과 한눈에 구분되게 아주 옅다. */
+    val Faint = Color(0x5C20243A)
     val Yellow = Color(0xFFFBC84F)
     val Focus = Color(0xFFFF8A1F)
     val Over = Color(0xFFB3400A)

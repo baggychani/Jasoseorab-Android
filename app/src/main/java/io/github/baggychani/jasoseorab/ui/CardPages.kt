@@ -107,8 +107,8 @@ fun ColumnScope.NotePage(desk: Desk, link: PcLink, page: Page.Note) {
     DisposableEffect(Unit) { onDispose { now()?.let(desk::tidy) } }
     val body = remember { FocusRequester() }
     Grab {
-        if (page.fresh) Txt("떠오른 소재", hand(27.0), Modifier.semantics { heading() })
-        else Paper(title, "제목 붙이기", hand(27.0), Modifier.fillMaxWidth().semantics { heading() }, label = "제목", single = true)
+        if (page.fresh) Txt("새 소재", hand(27.0), Modifier.semantics { heading() })
+        else Paper(title, "제목", hand(27.0), Modifier.fillMaxWidth().semantics { heading() }, label = "제목", single = true)
     }
     // 종이의 빈 곳 어디를 눌러도 이어 쓸 수 있게, 쓰는 칸이 남은 자리를 모두 차지한다.
     if (old.isEmpty() && notes.plain) Paper(notes.states[0], "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.weight(1f).fillMaxWidth().focusRequester(body), label = "소재 글", padding = PaddingValues(horizontal = 26.dp))
@@ -122,8 +122,8 @@ fun ColumnScope.NotePage(desk: Desk, link: PcLink, page: Page.Note) {
     if (!typing || !page.fresh) Paper(tags, "#태그", plain(14.5, 1.4, 600), Modifier.fillMaxWidth(), label = "태그", single = true, padding = PaddingValues(horizontal = 26.dp, vertical = 8.dp))
     Acts {
         if (now() != null) Btn("버리기") { pages.toss { desk.toss(TrashKind.Material, page.id) } }
-        else Btn("그만두기") { pages.close() }
-        Btn(if (page.fresh) "서랍에 넣기" else "도로 넣기", R.drawable.btn_blue) { focus.clearFocus(); pages.close() }
+        else Btn("취소") { pages.close() }
+        Btn(if (page.fresh) "저장" else "닫기", R.drawable.btn_blue) { focus.clearFocus(); pages.close() }
     }
     if (page.fresh) LaunchedEffect(Unit) { while (sheet.t.isRunning) delay(30); runCatching { body.requestFocus() } }
 }
@@ -148,7 +148,7 @@ fun ColumnScope.PickKindPage(desk: Desk) {
             }
         }
     }
-    Acts { Btn("그만두기") { pages.close() } }
+    Acts { Btn("취소") { pages.close() } }
 }
 
 @Composable
@@ -177,16 +177,16 @@ fun ColumnScope.SpecPage(desk: Desk, link: PcLink, id: String) {
         for (f in kind.fields) {
             val state = fields.getValue(f.key)
             val text = state.text.toString()
-            Line(f.label, trailing = {
-                if (f.type != FieldType.Text) Link(if (text.isEmpty()) "고르기" else "바꾸기") {
-                    context.pickDate(if (f.type == FieldType.Month && text.length == 7) "$text-01" else text) { d: LocalDate ->
-                        val value = if (f.type == FieldType.Month) d.toString().take(7) else d.toString()
-                        state.edit { replace(0, length, value) }
+            val forever = f.key == "expires" && spec.noExpiry
+            Line(f.label, trailing = { if (text.isNotBlank() && !forever) CopyGlyph(text, "${f.label} 복사") }) {
+                if (forever) Pick("만료 없음", f.label, Modifier.fillMaxWidth()) { desk.toast = Toast("PC에서 ‘만료 없음’으로 정한 스펙이에요. PC에서 바꿀 수 있어요.") }
+                else if (f.type == FieldType.Text) Paper(state, f.hint, plain(16.0, 1.4, 600), Modifier.fillMaxWidth(), label = f.label, single = true)
+                else Pick(text, f.label, Modifier.fillMaxWidth()) {
+                    fun set(value: String) = state.edit { replace(0, length, value) }
+                    context.pickDate(if (f.type == FieldType.Month && text.length == 7) "$text-01" else text, clear = { set("") }) { d: LocalDate ->
+                        set(if (f.type == FieldType.Month) d.toString().take(7) else d.toString())
                     }
-                } else if (text.isNotBlank()) Link("복사") { context.copy(text); desk.toast = Toast("복사했어요") }
-            }) {
-                val hint = when (f.type) { FieldType.Text -> f.hint; FieldType.Date -> "예) 2026-01-31"; FieldType.Month -> "예) 2026-01" }
-                Paper(state, hint, plain(16.0, 1.4, 600), Modifier.fillMaxWidth(), label = f.label, single = true)
+                }
             }
         }
         Txt("메모", hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = Crayon.Blue)
@@ -199,7 +199,7 @@ fun ColumnScope.SpecPage(desk: Desk, link: PcLink, id: String) {
     }
     Acts {
         Btn("버리기") { if (now()?.isBlank != false) pages.close() else pages.toss { desk.toss(TrashKind.Spec, id) } }
-        Btn("도로 넣기", R.drawable.btn_blue) { pages.close() }
+        Btn("닫기", R.drawable.btn_blue) { pages.close() }
     }
 }
 
@@ -231,7 +231,7 @@ private fun Junk(desk: Desk, item: TrashItem, modifier: Modifier) {
                 Txt(item.name, hand(18.0), lines = 2)
                 Txt(what, plain(14.0), color = Crayon.Soft)
             }
-            Box(Modifier.size(90.dp, 44.dp).press { desk.restore(item) }.art(R.drawable.btn_yellow), Alignment.Center) { FitTxt("꺼내기", hand(16.0), color = Crayon.Ink) }
+            Box(Modifier.size(90.dp, 44.dp).press { desk.restore(item) }.art(R.drawable.btn_yellow), Alignment.Center) { FitTxt("되돌리기", hand(16.0), color = Crayon.Ink) }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.End) {
             Link(if (sure) "한 번 더 누르면 완전히 지워요" else "완전히 지우기", color = if (sure) Crayon.Over else Crayon.Soft) { if (sure) desk.purge(item) else sure = true }
@@ -304,7 +304,7 @@ fun ColumnScope.ToolsPage(desk: Desk) {
             if (r.conflicts.isNotEmpty()) Txt("서로 다른 글은 핸드폰의 글을 그대로 두었어요. 백업에 있던 글은 답변의 ‘지난 글’이나 따로 만든 소재에 있어요.\n" +
                 r.conflicts.joinToString("\n") { listOf(it.name, it.question).filter(String::isNotBlank).joinToString(" · ", "• ") }, plain(14.5))
         }, { Txt("되살리지 못했어요. 핸드폰의 글은 그대로예요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
-        if (desk.hasSamples) StripButton("예시 치우기", height = 62.dp) { desk.clearSamples() }
+        if (desk.hasSamples) StripButton("예시 지우기", height = 62.dp) { desk.clearSamples() }
         else if (desk.shelf.projects.isNotEmpty()) Unit else StripButton("예시로 둘러보기", height = 62.dp) { desk.addSamples(); pages.close() }
         Txt("자소서랍 ${BuildConfig.VERSION_NAME} · 글꼴 히조이체, Pretendard (OFL)", plain(13.5), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)
     }

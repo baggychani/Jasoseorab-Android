@@ -277,9 +277,9 @@ private val Page.cover get() = when (this) {
     else -> null
 }
 private val Page.title get() = when (this) {
-    is Page.App -> "지원서"; is Page.Answer -> "답변 쓰기"; is Page.Past -> "지난 글"; is Page.EditQuestion -> "문항 고치기"; is Page.AddQuestions -> "문항 더하기"
+    is Page.App -> "지원서"; is Page.Answer -> "답변 쓰기"; is Page.Past -> "지난 글"; is Page.EditQuestion -> "문항 고치기"; is Page.AddQuestions -> "문항 추가"
     is Page.EditApp -> "지원 정보"; Page.NewApp -> "새 지원서"; is Page.Note -> "소재"; Page.PickKind -> "새 스펙"; is Page.SpecCard -> "스펙"; Page.Trash -> "휴지통"
-    Page.Find -> "찾기"; Page.Tools -> "백업"; Page.Drive -> "PC와 잇기"; Page.Update -> "새 버전"; Page.News -> "새로워진 점"; is Page.Choose -> "글 고르기"; is Page.Look -> "사진과 파일 보기"
+    Page.Find -> "찾기"; Page.Tools -> "백업"; Page.Drive -> "PC 연동"; Page.Update -> "새 버전"; Page.News -> "새로워진 점"; is Page.Choose -> "글 고르기"; is Page.Look -> "사진과 파일 보기"
 }
 
 /** 종이의 윗부분. 여기를 잡고 내리면 도로 들어간다. */

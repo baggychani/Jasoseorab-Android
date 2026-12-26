@@ -305,7 +305,7 @@ class Store(
         require(folderId.isNotBlank())
         val now = connection
         if (now?.folderId == folderId) return now
-        check(now == null) { "이미 다른 PC 폴더와 이어져 있어요." }
+        check(now == null) { "이미 다른 PC 폴더와 연동되어 있어요." }
         val last = linked?.text("last").orEmpty()
         if (last.isNotEmpty() && last != folderId) setApart()
         return Connection(folderId, newId()).also { writeJson(connectionFile, obj("folderId" to it.folderId, "device" to it.device)) }
