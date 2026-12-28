@@ -103,7 +103,7 @@ fun Glyph(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, 
     }
 
 @Composable
-fun CopyGlyph(text: String, label: String = "복사", modifier: Modifier = Modifier) {
+fun CopyGlyph(text: String, label: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Glyph(R.drawable.ic_copy, label, modifier, text.isNotBlank()) { context.copy(text) }
 }
@@ -163,10 +163,12 @@ fun Modifier.dashedLine(color: Color = Crayon.Line) = drawBehind {
 fun Paper(
     state: TextFieldState, placeholder: String, style: TextStyle, modifier: Modifier = Modifier, label: String = placeholder, single: Boolean = false,
     keyboard: KeyboardOptions = KeyboardOptions.Default, input: InputTransformation? = null, padding: PaddingValues = PaddingValues(),
+    scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
 ) {
     val ink = LocalInk.current
     BasicTextField(
         state, modifier.semantics { contentDescription = label }, textStyle = style.copy(color = ink), keyboardOptions = keyboard, inputTransformation = input, outputTransformation = if (single) null else KeepWords,
+        scrollState = scroll,
         lineLimits = if (single) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(), cursorBrush = SolidColor(if (ink == Crayon.Ink) Crayon.Blue else ink),
         decorator = { field ->
             Box(Modifier.padding(padding)) {

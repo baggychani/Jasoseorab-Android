@@ -114,6 +114,70 @@ class ScreenTest {
         assertEquals("구름을 빵으로 굽고 싶습니다.", saved().projects.single().questions[0].content)
     }
 
+    @Test fun `서랍장 앞에서 새로 쓰거나 쓰던 문항과 마감 지원서를 바로 연다`() {
+        fun back() {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+        }
+        rule.onNodeWithContentDescription("콩이와 놀기").assertDoesNotExist()
+        tap("PC에서 가져오기")
+        rule.onNodeWithText("구글 계정으로 연동").assertExists()
+        tap("나중에")
+        tap("새 지원서 쓰기")
+        field("어디에 지원하나요?").assertExists()
+        back()
+        rule.runOnUiThread { app.desk.addSamples() }
+        saved()
+        tap("마감 D-3")
+        rule.onNodeWithContentDescription("정보 고치기").assertExists()
+        answer()
+        field("답변").performTextReplacement("서랍장에서 바로 이어 쓸 글")
+        back()
+        back()
+        shot("홈-이어서 쓰기")
+        tap("이어서 쓰기")
+        field("답변").assertExists()
+        field("답변").performTextReplacement("서랍장에서 이어 쓴 마지막 글")
+        back()
+        val p = saved().projects.single { it.name == "달팽이문고" }
+        assertEquals("서랍장에서 이어 쓴 마지막 글", p.questions.first().content)
+        rule.runOnUiThread { app.desk.shelf.projects.forEach { app.desk.put(it.archive(System.currentTimeMillis())) } }
+        saved()
+        rule.onNodeWithText("이어서 쓰기").assertDoesNotExist()
+        rule.onNodeWithText("마감 D-3").assertDoesNotExist()
+        tap("보관함")
+        rule.onNodeWithText("달팽이문고").assertExists()
+    }
+
+    @Test fun `현재 답변을 지난 글에 남기고 별표와 이름을 바꿔도 본문은 그대로다`() {
+        rule.runOnUiThread { app.desk.addSamples() }
+        val before = saved().projects.single { it.name == "달팽이문고" }
+        tap("지원서")
+        tap("달팽이문고")
+        answer()
+        tap("지난 글")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("지금 글", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        tap("지금 글 남기기")
+        field("기록 이름").performTextReplacement("제출 전 확인")
+        tap("저장")
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("제출 전 확인 별표 고정").fetchSemanticsNodes().isNotEmpty() }
+        picture("제출 전 확인 별표 고정")
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("제출 전 확인 별표 해제").fetchSemanticsNodes().isNotEmpty() }
+        shot("기록-1-별표")
+        tap("이름 고치기")
+        field("기록 이름").performTextReplacement("다듬은 글")
+        shot("기록-2-이름")
+        tap("저장")
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("다듬은 글 별표 해제").fetchSemanticsNodes().isNotEmpty() }
+        tap("닫기")
+        val now = saved().projects.single { it.id == before.id }
+        val first = now.questions.first()
+        assertEquals(before.questions.first().content, first.content)
+        val row = Store(File(app.filesDir, "data")).history(now.id, first.id).single { it.content == first.content }
+        assertEquals("다듬은 글", row.name)
+        assertTrue(row.starred)
+    }
+
     @Test fun `소재를 적고 버리고 되돌린다`() {
         tap("소재 창고")
         tap("새 소재 쓰기")
@@ -323,6 +387,20 @@ class ScreenTest {
         fun seen(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         val apk = ByteArray(200_000) { it.toByte() }
         hub.publish("9.9.9", 999, apk, sha256 = "0".repeat(64))
+        if (BuildConfig.DEBUG) assertTrue(!app.update.on)
+        val authority = "${app.packageName}.files"
+        // AndroidX FileProvider는 경계를 '/'로 검사한다. Windows에서만 파일 주소를 대신 발급한다.
+        if (File.separatorChar == '\\') {
+            val dir = File(app.cacheDir, "update").canonicalFile
+            val resolver = shadowOf(app.contentResolver)
+            app.update.apkUri = { file ->
+                assertEquals(dir, file.canonicalFile.parentFile)
+                val uri = android.net.Uri.Builder().scheme("content").authority(authority)
+                    .appendPath("update").appendPath(file.name).build()
+                resolver.registerInputStreamSupplier(uri) { file.inputStream() }
+                uri
+            }
+        }
         app.update.updates = Updates(hub.host); app.update.on = true
         app.update.fits = { file, release -> release.code == 999 && file.length() == 200_000L }
         rule.runOnUiThread { app.update.awake() }
@@ -343,14 +421,34 @@ class ScreenTest {
         assertTrue(!seen("새 버전이 나왔어요"))
         shot("22-새 버전 이름표")
         tap("새 버전")
+        // APK가 정상이어도 마지막 문장을 쓰지 못했으면 설치 화면을 열지 않는다.
+        val sample = Samples.make().projects.first()
+        val blocked = File(app.filesDir, "data/projects/${sample.id}.json")
+        assertTrue(blocked.mkdirs())
+        rule.runOnUiThread { app.desk.put(sample) }
         tap("지금 업데이트")
-        until("설치 화면") { app.update.ready != null && app.update.done == null }
-        val screen = shadowOf(app).nextStartedActivity
+        until("저장 실패") { app.update.trouble != null && app.update.done == null }
+        assertTrue(seen("글이 저장될 때까지 설치를 미뤘어요"))
+        assertEquals(null, shadowOf(app).nextStartedActivity)
+        shot("22-글 저장 대기")
+        assertTrue(blocked.delete())
+        tap("설치하기")
+        // 파일을 다 받았더라도 주소 발급이나 설치 화면 요청이 실패할 수 있다.
+        until("설치 화면") {
+            app.update.trouble?.let { throw AssertionError("설치 화면을 열지 못함", it) }
+            app.update.done == null && shadowOf(app).peekNextStartedActivity() != null
+        }
+        val screen = checkNotNull(shadowOf(app).nextStartedActivity)
+        assertEquals(sample.questions, Store(File(app.filesDir, "data")).load().projects.single().questions)
+        assertEquals(android.content.Intent.ACTION_VIEW, screen.action)
+        assertTrue(screen.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         assertEquals("application/vnd.android.package-archive", screen.type)
         assertEquals("content", screen.data?.scheme)
+        assertEquals(authority, screen.data?.authority)
+        assertEquals(listOf("update", checkNotNull(app.update.ready).name), screen.data?.pathSegments)
         assertTrue(app.contentResolver.openInputStream(screen.data!!)!!.use { it.readBytes() }.contentEquals(apk))
         shot("23-새 버전 설치하기")
-        rule.runOnUiThread { app.update.asleep() }
+        rule.runOnUiThread { app.update.asleep(); app.update.on = false }
     }
 
     @Test fun `업데이트하고 처음 열면 새로워진 점을 한 번 보여 준다`() {

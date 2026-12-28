@@ -67,7 +67,7 @@ private fun differing(text: String, other: String) = buildAnnotatedString {
 fun ColumnScope.ChoosePage(desk: Desk, link: PcLink, key: String) {
     val pages = LocalPages.current
     val ask = link.standing.choosing.find { it.key == key } ?: return Gone()
-    val gone = ask.reason == Ask.Reason.Gone; val locked = ask.reason == Ask.Reason.Submitted
+    val gone = ask.reason == Ask.Reason.Gone; val locked = ask.locked
     Grab {
         Txt(if (gone) "핸드폰의 글을 살릴까요?" else "어느 글로 할까요?", hand(27.0), Modifier.semantics { heading() })
         Txt(listOf(ask.name, ask.question, ask.label).filter(String::isNotBlank).joinToString(" · "), plain(15.0, 1.5), lines = 3)
@@ -76,7 +76,8 @@ fun ColumnScope.ChoosePage(desk: Desk, link: PcLink, key: String) {
         when (ask.reason) {
             Ask.Reason.Submitted -> "제출한 지원서라 PC의 글을 바꾸지 않았어요. 핸드폰 글로 하려면 ‘정보 고치기’에서 진행 상태를 ‘작성 중’으로 바꿔 주세요."
             Ask.Reason.Photo -> "핸드폰의 글에는 PC에서 넣은 사진이 빠져 있어요."
-            Ask.Reason.Gone -> "PC에서는 버렸지만 핸드폰에서 고친 글이 남아 있어요."
+            Ask.Reason.Gone -> if (locked) "제출한 지원서에는 문항을 추가할 수 없어요. ‘정보 고치기’에서 ‘작성 중’으로 바꾸고 PC와 맞춘 뒤에 이 문항을 살릴 수 있어요."
+                else "PC에는 없는 글이 핸드폰에 남아 있어요."
             Ask.Reason.Both -> null
         }?.let { Txt(it, plain(15.0), Modifier.padding(bottom = 6.dp), color = Crayon.Over) }
         val pc = remember(ask) { ask.words(ask.pc, desk) }; val phone = remember(ask) { ask.words(ask.phone, desk) }

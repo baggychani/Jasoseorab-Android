@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -95,9 +96,9 @@ class Parts(text: String) {
 fun rememberParts(text: String) = remember { Parts(text) }
 
 @Composable
-fun PartsPaper(parts: Parts, link: PcLink, owner: String, placeholder: String, style: TextStyle, label: String, first: Modifier = Modifier) = Column(Modifier.fillMaxWidth()) {
+fun PartsPaper(parts: Parts, link: PcLink, owner: String, placeholder: String, style: TextStyle, label: String, modifier: Modifier = Modifier) = Column(Modifier.fillMaxWidth()) {
     for ((part, state) in parts.rows) when (part) {
-        is Part.Words -> Paper(state!!, if (parts.plain) placeholder else if (part.spare) "이어서 쓰기" else "", style, first.fillMaxWidth(), label = label)
+        is Part.Words -> Paper(state!!, if (parts.plain) placeholder else if (part.spare) "이어서 쓰기" else "", style, modifier.fillMaxWidth(), label = label)
         is Part.Embed -> Embedded(link, owner, part)
     }
 }
@@ -185,9 +186,11 @@ private fun bookOf(file: File, info: PcFile): Book? = when {
         var open = true
         Book((0 until pdf.pageCount).map { i -> pdf.openPage(i).use { it.width.toFloat() / it.height } }, { synchronized(pdf) { open = false; pdf.close() } }) { i, width ->
             synchronized(pdf) {
-                val out = Bitmap.createBitmap(width, 1, Bitmap.Config.ARGB_8888)
-                if (!open) out else pdf.openPage(i).use { p ->
-                    Bitmap.createBitmap(width, (width.toLong() * p.height / p.width).toInt().coerceIn(1, 6000), Bitmap.Config.ARGB_8888).also { it.eraseColor(android.graphics.Color.WHITE); p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                if (!open) createBitmap(width, 1) else pdf.openPage(i).use { p ->
+                    createBitmap(width, (width.toLong() * p.height / p.width).coerceIn(1, 6000).toInt()).also {
+                        it.eraseColor(android.graphics.Color.WHITE)
+                        p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    }
                 }
             }
         }

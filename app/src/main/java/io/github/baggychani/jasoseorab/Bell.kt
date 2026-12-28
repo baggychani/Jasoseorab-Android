@@ -49,7 +49,8 @@ class Bell(private val context: Context, private val desk: Desk) {
         for (r in all) if (r.key in planned && r.at <= now && r.at.toLocalDate() == now.toLocalDate()) show(r)
         val next = all.filter { it.at > now }
         prefs.edit(commit = true) { putStringSet("planned", next.mapTo(HashSet(), Reminder::key)) }
-        val ring = PendingIntent.getBroadcast(context, 0, Intent(context, BellReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val ring = PendingIntent.getBroadcast(context, 0, Intent(context, BellReceiver::class.java).setAction(BellReceiver.DUE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val alarms = context.getSystemService(AlarmManager::class.java)
         val at = next.minOfOrNull { it.at }
         if (at == null) alarms.cancel(ring) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), ring)
@@ -70,7 +71,13 @@ class Bell(private val context: Context, private val desk: Desk) {
 
 /** 알릴 때가 되었거나, 핸드폰이 다시 켜졌거나, 시각이 바뀌었거나, 새 버전이 설치되었다. */
 class BellReceiver : BroadcastReceiver() {
+    companion object { const val DUE = "io.github.baggychani.jasoseorab.DUE" }
     override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            DUE, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> Unit
+            else -> return
+        }
         val app = context.applicationContext as JasoseorabApp
         val done = goAsync()
         app.scope.launch { try { app.opened.join(); app.bell.tick() } finally { done.finish() } }

@@ -207,7 +207,17 @@ class PcDrive(private val drive: Drive, private val cache: File) {
         drive.inside(dir("projects")).filter { !it.isFolder && it.name.endsWith(".json") }.mapTo(files) { "data/projects/${it.name}" to it }
         files.groupBy { it.first }.values.find { it.size > 1 }?.let { throw DriveTrouble(DriveTrouble.Why.Unsettled, "같은 이름이 둘임: ${it[0].first}") }
         val past = drive.inside(dir("history")).filter { it.isFolder }.associateBy { it.id }
-        drive.inside(past.values.toList()).filter { !it.isFolder && it.name.endsWith(".jsonl") }.mapTo(files) { "data/history/${past.getValue(it.parent).name}/${it.name}" to it }
+        val journals = drive.inside(past.values.toList())
+        journals.filter { !it.isFolder && it.name.endsWith(".jsonl") }.mapTo(files) { "data/history/${past.getValue(it.parent).name}/${it.name}" to it }
+        val marks = journals.filter { it.isFolder && it.name == "marks" }
+        if (marks.distinctBy { it.parent }.size != marks.size) throw DriveTrouble(DriveTrouble.Why.Unsettled, "지난 글의 표시 폴더가 둘임")
+        val owners = marks.associate { it.id to past.getValue(it.parent).name }
+        val seenMarks = HashSet<String>()
+        for (item in drive.inside(marks)) if (!item.isFolder && item.name.endsWith(".json")) {
+            val path = "data/history/${owners.getValue(item.parent)}/marks/${item.name}"
+            if (!seenMarks.add(path)) throw DriveTrouble(DriveTrouble.Why.Unsettled, "지난 글의 표시 파일이 둘임")
+            files += path to item
+        }
         val binned = drive.inside(dir("trash")).mapNotNullTo(HashSet()) { BINNED.matchEntire(it.name)?.groupValues?.get(1) }
 
         val wanted = files.filter { isEntry(it.first) }

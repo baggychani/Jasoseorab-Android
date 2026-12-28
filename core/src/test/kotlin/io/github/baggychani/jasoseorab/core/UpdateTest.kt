@@ -42,6 +42,15 @@ class UpdateTest {
         assertTrue(hub.requests.all { it.startsWith("GET ") })
     }
 
+    @Test fun `글 저장을 기다렸다가 설치를 다시 누르면 받아 둔 파일도 다시 확인한다`() {
+        hub.publish("0.3.0", 3, apk)
+        val release = updates.latest()!!
+        val file = updates.download(release, dir)
+        file.writeBytes(apk.clone().also { it[0] = 1 })
+        assertNull(updates.kept(release, dir))
+        assertArrayEquals(apk, updates.download(release, dir).readBytes())
+    }
+
     @Test fun `받다가 끊기면 아무것도 남기지 않고, 다시 누르면 받는다`() {
         hub.publish("0.3.0", 3, apk); hub.cut = 1000
         val release = updates.latest().let { hub.cut = null; updates.latest()!! }

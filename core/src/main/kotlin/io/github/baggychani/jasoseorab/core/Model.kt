@@ -3,6 +3,8 @@ package io.github.baggychani.jasoseorab.core
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import java.security.SecureRandom
+import java.time.Instant
+import java.time.ZoneId
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
@@ -64,6 +66,17 @@ value class Project(val json: JsonObject) {
     val role get() = json.text("role")
     val url get() = json.text("url")
     val deadline get() = json.text("deadline")
+    val year: Int? get() = Deadline.date(deadline)?.year ?: json.number("createdAt").takeIf { it > 0 }
+        ?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).year }
+    val pinned get() = json.flag("pinned")
+    val archivedAt get() = json.number("archivedAt").takeIf { it > 0 }
+    val isArchived get() = archivedAt != null
+
+    fun pin(value: Boolean) = Project(json.with("pinned" to value))
+    fun archive(at: Long?): Project {
+        require(at == null || at in 1..8_640_000_000_000_000L)
+        return Project(json.with("archivedAt" to (at ?: JsonNull)))
+    }
     val updatedAt get() = json.number("updatedAt")
     val status get() = ProjectStatus.entries.find { it.key == json.text("status") } ?: ProjectStatus.Writing
     val defaultLimit get() = Limit.from(json["defaultLimit"] as? JsonObject)
@@ -216,7 +229,7 @@ fun textOf(parts: List<Part>) = parts.filterNot { it is Part.Words && it.spare &
 data class Reminder(val projectId: String, val name: String, val deadline: String, val daysLeft: Int, val at: LocalDateTime) { val key get() = "$projectId|$deadline|$daysLeft" }
 
 /** 쓰는 중인 지원서만 마감 3일 전, 하루 전, 당일 아침 9시에 알린다. 당일 정오 전에 마감이면 7시에 알린다. */
-fun remindersOf(projects: List<Project>): List<Reminder> = projects.filter { it.status == ProjectStatus.Writing }.flatMap { p ->
+fun remindersOf(projects: List<Project>): List<Reminder> = projects.filter { !it.isArchived && it.status == ProjectStatus.Writing }.flatMap { p ->
     val day = Deadline.date(p.deadline) ?: return@flatMap emptyList()
     val end = runCatching { LocalDateTime.parse(p.deadline) }.getOrNull()
     listOf(3, 1, 0).mapNotNull { left ->

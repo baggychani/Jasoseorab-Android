@@ -1,6 +1,7 @@
 package io.github.baggychani.jasoseorab
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,6 +15,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 좁은 핸드폰에서만 서랍장을 세운다. 큰 화면과 분할 창은 기기 방향 그대로 쓴다.
+        requestedOrientation = if (isInMultiWindowMode || resources.configuration.smallestScreenWidthDp >= 600)
+            ActivityInfo.SCREEN_ORIENTATION_USER else ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
         val clear = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
         window.isNavigationBarContrastEnforcedCompat = false

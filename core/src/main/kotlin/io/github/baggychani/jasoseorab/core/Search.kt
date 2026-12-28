@@ -19,8 +19,10 @@ fun Shelf.search(query: String): List<Hit> {
         return (if (from > 0) "…" else "") + flat.drop(from).take(90)
     }
     return projects.flatMap { p ->
-        p.questions.filter { matches(p.name, p.role, it.title, it.prompt, it.content) }
-            .map { q -> Hit(HitKind.Answer, p.id, q.id, "${p.name} · ${q.title}", excerpt(q.content.ifBlank { q.prompt })) }
+        val prefix = if (p.isArchived) "보관 중 · " else ""
+        val year = p.year?.toString().orEmpty()
+        p.questions.filter { matches(p.name, year, p.role, it.title, it.prompt, it.content) }
+            .map { q -> Hit(HitKind.Answer, p.id, q.id, "$prefix${p.name} · ${q.title}", excerpt(q.content.ifBlank { q.prompt })) }
     } + materials.filter { m -> matches(m.title, m.notes, m.tags.joinToString("\n"), m.oldFields.joinToString("\n") { it.third }) }
         .map { m -> Hit(HitKind.Material, m.id, "", m.name, excerpt(listOf(m.notes, m.oldFields.joinToString(" ") { it.third }).firstOrNull { matches(it) } ?: m.preview)) } +
         specs.filter { s -> matches(s.kind.label, s.notes, s.kind.fields.joinToString("\n") { f -> s[f.key] }) }

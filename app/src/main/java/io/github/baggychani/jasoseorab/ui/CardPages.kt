@@ -66,7 +66,9 @@ import java.time.LocalDate
 @Composable
 fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Update) = when (val page = sheet.page) {
     is Page.App -> AppPage(desk, page.id)
-    is Page.Answer -> AnswerPage(desk, page.pid, page.qid)
+    Page.Archive -> ArchivePage(desk, link)
+    is Page.AppMenu -> AppMenuPage(desk, link, page.id)
+    is Page.Answer -> AnswerPage(desk)
     is Page.Past -> PastPage(desk, page.pid, page.qid)
     is Page.EditQuestion -> EditQuestionPage(desk, page.pid, page.qid)
     is Page.AddQuestions -> AddQuestionsPage(desk, page.pid)
@@ -77,7 +79,7 @@ fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Upda
     is Page.SpecCard -> SpecPage(desk, link, page.id)
     Page.Trash -> TrashPage(desk)
     Page.Find -> FindPage(desk)
-    Page.Tools -> ToolsPage(desk)
+    Page.Tools -> ToolsPage(desk, link)
     Page.Drive -> DrivePage(desk, link)
     Page.Update -> UpdatePage(update)
     Page.News -> NewsPage(update)
@@ -261,6 +263,13 @@ fun ColumnScope.FindPage(desk: Desk) {
             }.padding(vertical = 13.dp)) {
                 Txt(hit.title, hand(18.0, 1.3), lines = 2)
                 if (hit.text.isNotBlank()) Txt(marked(hit.text, query), plain(14.5, 1.55), lines = 3)
+                val current = pages.answers.layout.active
+                if (hit.kind == HitKind.Answer && current != null && current != Page.Answer(hit.id, hit.questionId)) {
+                    Link("쓰던 글과 나란히 열기", enabled = !desk.receiving) {
+                        pages.answers.open(Page.Answer(hit.id, hit.questionId), beside = true)
+                        pages.open(current)
+                    }
+                }
             }
         }
     }
@@ -270,7 +279,7 @@ fun ColumnScope.FindPage(desk: Desk) {
 
 // ---------- 백업 ----------
 @Composable
-fun ColumnScope.ToolsPage(desk: Desk) {
+fun ColumnScope.ToolsPage(desk: Desk, link: PcLink) {
     val pages = LocalPages.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -280,10 +289,13 @@ fun ColumnScope.ToolsPage(desk: Desk) {
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         scope.launch {
-            val copy = File(context.cacheDir, "import.zip")
-            result = runCatching { withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { input -> copy.outputStream().use(input::copyTo) } } }
-                .fold({ desk.importBackup(copy) }, { Result.failure(it) })
-            copy.delete()
+            result = runCatching {
+                val copy = File.createTempFile("import-", ".zip", context.cacheDir)
+                try {
+                    withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { input -> copy.outputStream().use(input::copyTo) } }
+                    link.importBackup(copy).getOrThrow()
+                } finally { copy.delete() }
+            }
             busy = false
         }
     }
@@ -294,16 +306,26 @@ fun ColumnScope.ToolsPage(desk: Desk) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp), Arrangement.spacedBy(8.dp)) {
         Txt("파일로 남겨 두기", hand(20.0))
         Txt("지원서와 소재, 스펙은 물론 지난 글과 휴지통까지 한 파일에 담아요.", plain(15.0))
-        StripButton("백업 파일 만들기", height = 62.dp) { save.launch("자소서랍 핸드폰 백업 ${LocalDate.now()}.zip") }
+        StripButton("백업 파일 만들기", enabled = !busy, height = 62.dp) { save.launch("자소서랍 핸드폰 백업 ${LocalDate.now()}.zip") }
         Txt("백업에서 되살리기", hand(20.0), Modifier.padding(top = 14.dp))
         Txt("지금 핸드폰에 없는 글을 되살려요. 핸드폰에서 고친 글은 덮어쓰지 않아요.", plain(15.0))
         StripButton(if (busy) "되살리는 중이에요" else "백업 파일 고르기", enabled = !busy, height = 62.dp) { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
         result?.fold({ r ->
-            val parts = listOfNotNull(r.added.takeIf { it > 0 }?.let { "새로 넣은 것 ${it}개" }, r.updated.takeIf { it > 0 }?.let { "고친 것 ${it}개" }, r.removed.takeIf { it > 0 }?.let { "휴지통으로 옮긴 것 ${it}개" })
+            val parts = listOfNotNull(
+                r.added.takeIf { it > 0 }?.let { "새로 넣은 것 ${it}개" },
+                r.updated.takeIf { it > 0 }?.let { "고친 것 ${it}개" },
+                r.removed.takeIf { it > 0 }?.let { "휴지통으로 옮긴 것 ${it}개" },
+                r.restoredTrash.takeIf { it > 0 }?.let { "휴지통에 되살린 것 ${it}개" },
+                r.restoredVersions.takeIf { it > 0 }?.let { "되살린 지원서 사본 ${it}개" },
+            )
             Txt(if (parts.isEmpty() && r.conflicts.isEmpty()) "이미 모두 들어 있어요." else parts.joinToString(", "), plain(15.0, weight = 700), color = Crayon.Blue)
+            if (link.linked && link.account == null) {
+                Txt("PC 연동 기록도 되살렸어요. 이전에 쓰던 구글 계정을 고르면 기다리던 글을 이어서 보내요.", plain(15.0))
+                StripButton("PC 연동 확인하기") { pages.open(Page.Drive, it) }
+            }
             if (r.conflicts.isNotEmpty()) Txt("서로 다른 글은 핸드폰의 글을 그대로 두었어요. 백업에 있던 글은 답변의 ‘지난 글’이나 따로 만든 소재에 있어요.\n" +
                 r.conflicts.joinToString("\n") { listOf(it.name, it.question).filter(String::isNotBlank).joinToString(" · ", "• ") }, plain(14.5))
-        }, { Txt("되살리지 못했어요. 핸드폰의 글은 그대로예요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
+        }, { Txt("되살리기를 마치지 못했어요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
         if (desk.hasSamples) StripButton("예시 지우기", height = 62.dp) { desk.clearSamples() }
         else if (desk.shelf.projects.isNotEmpty()) Unit else StripButton("예시로 둘러보기", height = 62.dp) { desk.addSamples(); pages.close() }
         Txt("자소서랍 ${BuildConfig.VERSION_NAME}\n글꼴 오뮤 다예쁨체, 히조이체, Pretendard", plain(13.5), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)

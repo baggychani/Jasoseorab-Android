@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ class Update(private val context: Context, private val desk: Desk, private val s
     internal var updates = Updates()
     /** 받은 파일이 이 앱의 새 버전인지 */
     internal var fits: (File, Release) -> Boolean = ::isOurs
+    internal var apkUri: (File) -> Uri = { FileProvider.getUriForFile(context, "${context.packageName}.files", it) }
     internal var current = BuildConfig.VERSION_CODE
     private val dir = File(context.cacheDir, "update")
     private val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
@@ -96,8 +98,10 @@ class Update(private val context: Context, private val desk: Desk, private val s
                 }
                 ready = file
                 // 설치하는 동안 앱이 꺼지므로 쓰던 글부터 모두 저장한다.
+                if (!desk.ready || desk.receiving) throw UpdateTrouble(Why.Unsaved)
                 desk.saveNow()
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                if (desk.trouble) throw UpdateTrouble(Why.Unsaved)
+                val uri = apkUri(file)
                 // 설치 화면을 따로 띄워야, 이 앱이 바뀌는 동안에도 남아 있다가 끝나고 '열기'를 보여 준다.
                 try { show(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 catch (e: ActivityNotFoundException) { throw UpdateTrouble(Why.Blocked, "", e) } catch (e: SecurityException) { throw UpdateTrouble(Why.Blocked, "", e) }

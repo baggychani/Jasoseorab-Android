@@ -24,6 +24,10 @@ internal data class Handled(
     /** 넣지 않은 까닭 */ val reason: String = "",
     /** 핸드폰에서 버린 글을 PC의 휴지통에서 되살렸다. */ val undone: Boolean = false,
     /** 문항을 뺀 뒤 지원서의 저장 시각. 이보다 앞선 지원서는 아직 덜 올라온 것이다. */ val saved: Long = 0,
+    val mark: JsonObject? = null,
+    val markRevision: Long? = null,
+    val existed: Boolean = false,
+    val questions: Map<String, String> = emptyMap(),
 ) { enum class Result { Applied, Kept, Chosen } }
 
 /** 같은 쪽지가 여러 번 나오면 마지막 줄이 맞다. 읽을 수 없는 줄과 모르는 결과는 아직 처리하지 않은 것으로 본다. */
@@ -34,7 +38,10 @@ internal fun readHandled(lines: List<String>): Map<String, Handled> {
         val result = Handled.Result.entries.find { it.name.lowercase(Locale.ROOT) == json.text("result") } ?: continue
         // PC에서 넣은 뒤에 되돌린 글은 예전 글이 맞으므로, 올라왔는지 견주어 보지 않게 시각을 비운다.
         val undone = json.texts("undone").isNotEmpty()
-        out[json.text("id")] = Handled(result, json.texts("keep").toSet(), if (undone) 0 else json.number("t"), json.text("reason"), undone, json.number("saved"))
+        out[json.text("id")] = Handled(result, json.texts("keep").toSet(), if (undone) 0 else json.number("t"),
+            json.text("reason"), undone, json.number("saved"), json["mark"] as? JsonObject,
+            json["markRevision"]?.let { json.number("markRevision") }, json.flag("existed"),
+            json.objects("questions").associate { it.text("questionId") to it.text("id") })
     }
     return out
 }
@@ -42,8 +49,11 @@ internal fun readHandled(lines: List<String>): Map<String, Handled> {
 @JvmInline
 value class Note(val json: JsonObject) {
     val id get() = json.text("id")
+    val folderId get() = json.text("folderId")
     val at get() = json.number("at")
     val kind get() = json.text("kind")
+    internal val archiveOnly get() = kind == "project.update" && "archivedAt" in after
+    internal val child get() = kind == "question.create" && id.startsWith("child-")
     val base get() = json["base"] ?: JsonNull
     val next get() = json["next"] ?: JsonNull
     internal val what get() = kind.substringAfter('.')
@@ -102,6 +112,10 @@ internal fun changes(type: String, told: JsonObject?, mine: JsonObject): List<Ch
     val out = mutableListOf<Change>()
     changedFields(type, told, mine)?.let { (base, next) -> out += Change("$type.update", ids, base, next) }
     if (type != PROJECT) return out
+    // 구버전 PC도 직무와 답변을 받을 수 있게, 보관만 별도 쪽지에 넣는다.
+    val was = told["archivedAt"] ?: JsonNull
+    val at = mine["archivedAt"] ?: JsonNull
+    if (at != was) out += Change("project.update", ids, obj("archivedAt" to was), obj("archivedAt" to at))
     val known = told.objects("questions").associateBy { it.text("id") }
     for (q in mine.objects("questions")) {
         val where = ids + ("questionId" to q.text("id"))
@@ -158,10 +172,33 @@ internal data class Link(
     val dropped: Map<String, String> = emptyMap(),
     /** 핸드폰에는 있지만 PC에서는 통째로 지웠다. */
     val missing: Boolean = false,
+    /** 다른 휴지통을 합치기 전 이 핸드폰에서 버린 글의 열쇠. 빈 문자열이면 이미 완전히 지운 글이다. */
+    val trashKey: String? = null,
 ) {
     fun toJson() = obj("told" to told, "notes" to notes.map { it.json }, "sent" to sent.toList(), "choosing" to JsonObject(choosing.mapValues { json(it.value.toList()) }),
-        "why" to words(why), "gone" to gone, "back" to back, "dropped" to words(dropped), "missing" to missing)
+        "why" to words(why), "gone" to gone, "back" to back, "dropped" to words(dropped), "missing" to missing, "trashKey" to trashKey)
     private fun words(map: Map<String, String>) = JsonObject(map.mapValues { json(it.value) })
+
+    /** 다른 폴더에서 같은 번호의 지원서를 만났다. PC가 이미 처리한 각 문항의 결과를 따로 고를 수 있게 한다.
+     * 이 번호는 PC가 만들었으므로 전송 목록에는 넣지 않는다. */
+    fun withQuestionResults(handled: Map<String, Handled>): Link {
+        if (notes.none { it.kind == "project.create" && it.id !in choosing && !handled[it.id]?.questions.isNullOrEmpty() }) return this
+        val sentIds = sent.toMutableSet()
+        val expanded = buildList {
+            for (n in notes) {
+                add(n)
+                if (n.kind != "project.create" || n.id in choosing) continue
+                val childIds = handled[n.id]?.questions ?: continue
+                for (q in (n.next as? JsonObject)?.objects("questions").orEmpty()) {
+                    val id = childIds[q.text("id")] ?: continue
+                    if (!isSafeId(id) || !id.startsWith("child-") || !sentIds.add(id)) continue
+                    add(Note(n.json.with("kind" to "question.create", "id" to id, "questionId" to q.text("id"),
+                        "next" to q, "after" to n.id)))
+                }
+            }
+        }
+        return copy(notes = expanded, sent = sentIds)
+    }
 
     /** 핸드폰에서 버린 글이 PC에 아직 보인다. 참이면 PC가 옮기기를 기다리며 숨겨 둔다. 거짓이면 PC에서 남겨 두었거나 되살린 것이다. */
     fun hides(theirs: JsonObject, handled: Map<String, Handled>, now: Long): Boolean = when (gone) {
@@ -199,7 +236,7 @@ internal data class Link(
     fun early(theirs: JsonObject, handled: Map<String, Handled>, now: Long): Set<String> {
         return notes.filterIndexed { i, note ->
             val h = handled[note.id] ?: return@filterIndexed false
-            if (note.what == "trash" || (note.what == "choose" && !note.usesPhone)) return@filterIndexed false
+            if (h.existed || note.what == "trash" || (note.what == "choose" && !note.usesPhone)) return@filterIndexed false
             if (h.result == Handled.Result.Chosen || now - h.at > DAY || theirs.number("updatedAt") > h.at) return@filterIndexed false
             val there = if (note.question.isEmpty()) theirs else theirs.objects("questions").find { it.text("id") == note.question } ?: return@filterIndexed h.result == Handled.Result.Applied
             note.after.any { (key, next) ->
@@ -240,13 +277,14 @@ internal data class Link(
             "project.create" -> if (question.isEmpty()) note.next as JsonObject else (note.next as JsonObject).objects("questions").find { it.text("id") == question } ?: return@any false
             else -> { if (note.question != question) return@any false; note.after }
         }
-        key in fields && (note.kind.endsWith(".create") || choosing[note.id]?.contains(key) ?: true)
+        val kept = choosing[note.id]
+        key in fields && (kept == null || (question == note.question && key in kept))
     }
 
     /** 이 칸을 PC에서 어떻게 할지 아직 정하지 못했으면 그 까닭. 핸드폰에서 이미 골랐거나 겹치지 않으면 null이다. */
     fun asks(question: String, key: String, theirs: JsonElement): String? {
         val all = live(question, key).filter { it.question == question && key in it.after }
-        val chosen = all.lastOrNull { it.what == "choose" || it.what == "create" } // 핸드폰 글로 골랐거나 다시 넣었다. 그 뒤에 고친 것만 본다.
+        val chosen = all.lastOrNull { it.what == "choose" || (it.what == "create" && it.id !in choosing) }
         val mine = all.drop(all.indexOf(chosen) + 1)
         mine.lastOrNull { key in choosing[it.id].orEmpty() }?.let { return why[it.id].orEmpty().ifEmpty { "both" } }
         // PC가 아직 보지 못했지만, 핸드폰이 아는 어느 글과도 달라 PC에서도 넣지 않을 글이다.
@@ -258,23 +296,32 @@ internal data class Link(
     val lost get() = notes.flatMap { n -> if (why[n.id] == "gone") choosing[n.id].orEmpty().map { n.question to it } else emptyList() }.distinct()
         .filterNot { (question, key) -> notes.lastOrNull { it.question == question && key in it.after }?.what == "choose" }
 
-    fun holds(question: String) = notes.any { note -> note.question == question || (note.kind == "project.create" && (note.next as JsonObject).objects("questions").any { it.text("id") == question }) }
+    fun holds(question: String) = notes.any { note -> note.question == question || (note.kind == "project.create" && note.id !in choosing && (note.next as JsonObject).objects("questions").any { it.text("id") == question }) }
 
     /** 고친 내용을 쪽지로 덧붙인다. 앞의 쪽지 번호를 적어, PC판이 순서대로 합치게 한다. */
     fun add(changes: List<Change>, mine: JsonObject, to: Connection, now: Long): Link {
         val all = notes.toMutableList()
-        for (c in changes) all += Note(obj(
-            "app" to "Jasoseorab", "version" to 1, "folderId" to to.folderId, "id" to newId() + newId(), "device" to to.device,
-            "after" to all.lastOrNull()?.id, "at" to maxOf(now, (all.lastOrNull()?.at ?: 0) + 1), "kind" to c.kind,
-            *c.ids.toTypedArray(), *c.more.toTypedArray(), "base" to c.base, "next" to c.next,
-        ))
+        for (c in changes) {
+            val archive = c.kind == "project.update" && (c.next as? JsonObject)?.containsKey("archivedAt") == true
+            val previous = when {
+                c.kind == "history.mark" -> all.lastOrNull { it.question == c.ids.first { pair -> pair.first == "questionId" }.second }
+                archive -> all.lastOrNull { it.archiveOnly || it.kind == "project.create" || it.kind == "project.restore" }
+                else -> all.lastOrNull { !it.archiveOnly }
+            }
+            all += Note(obj(
+                "app" to "Jasoseorab", "version" to 1, "folderId" to to.folderId, "id" to newId() + newId(), "device" to to.device,
+                "after" to previous?.id, "at" to maxOf(now, (all.lastOrNull()?.at ?: 0) + 1), "kind" to c.kind,
+                *c.ids.toTypedArray(), *c.more.toTypedArray(), "base" to c.base, "next" to c.next,
+            ))
+        }
         return copy(told = mine, notes = all)
     }
 
     companion object {
         fun from(json: JsonObject) = Link(json["told"] as? JsonObject, json.objects("notes").map(::Note), json.texts("sent").toSet(),
             (json["choosing"] as? JsonObject).orEmpty().mapValues { (_, v) -> (v as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.toSet() },
-            words(json["why"]), json.text("gone"), json.text("back"), words(json["dropped"]), (json["missing"] as? JsonPrimitive)?.content == "true")
+            words(json["why"]), json.text("gone"), json.text("back"), words(json["dropped"]), (json["missing"] as? JsonPrimitive)?.content == "true",
+            (json["trashKey"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
         private fun words(json: JsonElement?) = (json as? JsonObject).orEmpty().mapValues { (_, v) -> (v as? JsonPrimitive)?.content.orEmpty() }
         private const val DAY = 86_400_000L
         private val SETTLED = setOf("trash", "restore", "choose")
@@ -300,6 +347,7 @@ class Ask internal constructor(
     val pc: JsonElement, val phone: JsonElement,
     val reason: Reason,
     val specKind: SpecKind? = null,
+    val locked: Boolean = reason == Reason.Submitted,
 ) {
     enum class Reason { /** 양쪽에서 고쳤다. */ Both, /** 제출한 지원서라 PC에서 바꾸지 않았다. */ Submitted, /** 핸드폰의 글에 사진이 빠졌다. */ Photo, /** PC에서는 지웠다. */ Gone }
     val key get() = "$kind/$id/$questionId/$field"

@@ -14,6 +14,24 @@ const { createPhoneNotes } = require(path.join(pc, 'phone-notes.js'));
 const dirs = Object.fromEntries(['projects', 'history', 'backups', 'trash', 'files'].map(n => [n, path.join(root, n)]));
 
 const work = {
+  // 지원서와 기록은 화면에서와 같은 저장소를 통한다. 시험 폴더만 쓴다.
+  create: ({ project }) => projectStore.createProject(project),
+  async place({ pid, archivedAt, pinned }) {
+    const p = await projectStore.readProject(pid);
+    if (archivedAt !== undefined) p.archivedAt = archivedAt;
+    if (pinned !== undefined) p.pinned = pinned;
+    return projectStore.updateProject(pid, p);
+  },
+  record: ({ pid, qid, content, name }) => projectStore.recordHistory(pid, qid, { type: 'manual', content, label: name }),
+  mark: ({ pid, qid, id, name, starred }) => projectStore.editHistory(pid, qid, id, { name, starred }),
+  async inspect({ pid, qid }) {
+    return {
+      project: await projectStore.readProject(pid),
+      trashed: (await trash.listTrash()).projects.some(p => p.id === pid),
+      history: await projectStore.listHistory(pid, qid),
+      records: (await projectStore.readHistory(pid, qid)).map(h => h.content),
+    };
+  },
   async write({ pid, qid, text }) {
     const p = await projectStore.readProject(pid), q = p?.questions.find(q => q.id === qid);
     if (!q) return;

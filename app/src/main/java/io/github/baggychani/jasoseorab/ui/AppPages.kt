@@ -7,21 +7,15 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -33,19 +27,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -59,17 +49,13 @@ import io.github.baggychani.jasoseorab.core.LimitUnit
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.ProjectStatus
 import io.github.baggychani.jasoseorab.core.Question
-import io.github.baggychani.jasoseorab.core.Snapshot
 import io.github.baggychani.jasoseorab.core.TrashKind
-import io.github.baggychani.jasoseorab.core.format
 import io.github.baggychani.jasoseorab.core.parseLimit
 import io.github.baggychani.jasoseorab.core.parseQuestions
 import kotlinx.coroutines.delay
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
-private fun titleOf(q: Question, i: Int) = q.title.ifBlank { "${i + 1}번 문항" }
+internal fun titleOf(q: Question, i: Int) = q.title.ifBlank { "${i + 1}번 문항" }
 
 // ---------- 지원서 한 장 ----------
 @Composable
@@ -89,7 +75,8 @@ fun ColumnScope.AppPage(desk: Desk, id: String) {
             // 마감이 없거나, 이미 낸 지원서의 지난 마감은 적지 않는다.
             val over = p.status.isSubmitted && (Deadline.daysLeft(p.deadline, today()) ?: 0) < 0
             val due = if (over) "" else Deadline.describe(p.deadline).let { if (it.isEmpty()) "" else "$it 마감" }
-            val info = listOf(p.role, due).filter(String::isNotBlank).joinToString(" · ")
+            val pin = if (p.pinned && !p.isArchived) "고정" else ""
+            val info = listOf(pin, p.role, due).filter(String::isNotBlank).joinToString(" · ")
             if (info.isNotEmpty()) Txt(info, plain(15.0, 1.5), lines = 2)
         }
     }
@@ -117,7 +104,10 @@ fun ColumnScope.AppPage(desk: Desk, id: String) {
             }
         }
     }
-    Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
+    Acts {
+        Btn("지원서 메뉴") { pages.open(Page.AppMenu(id)) }
+        Btn("닫기", R.drawable.btn_blue) { pages.close() }
+    }
 }
 
 /** 보고 있던 것이 사라졌을 때. 종이를 닫는다. */
@@ -126,109 +116,6 @@ fun ColumnScope.Gone() {
     val pages = LocalPages.current
     val sheet = LocalSheet.current
     LaunchedEffect(Unit) { pages.close(sheet) }
-}
-
-// ---------- 답변 쓰기 ----------
-@OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
-@Composable
-fun ColumnScope.AnswerPage(desk: Desk, pid: String, first: String) {
-    val pages = LocalPages.current
-    val context = LocalContext.current
-    val p = desk.project(pid) ?: return Gone()
-    var qid by rememberSaveable { mutableStateOf(first) }
-    val at = p.questions.indexOfFirst { it.id == qid }
-    val q = p.questions.getOrNull(at) ?: return Gone()
-    // 문항을 오가도 쓰던 글과 되돌리기 기록이 남게, 문항마다 편집기를 하나씩 둔다.
-    val fields = remember { HashMap<String, TextFieldState>() }
-    val field = fields.getOrPut(qid) { TextFieldState(q.content) }
-    val writing = remember { FocusRequester() }
-    val focus = LocalFocusManager.current
-    val typing = WindowInsets.isImeVisible
-    val limit = p.limitOf(q)
-    var whole by remember(qid) { mutableStateOf(false) }
-
-    OnEdit(field) { desk.write(pid, qid, field.text.toString()) }
-    val incoming = desk.incoming
-    LaunchedEffect(incoming) {
-        if (incoming == null) return@LaunchedEffect
-        fields[incoming.questionId]?.edit { replace(0, length, incoming.text) }
-        desk.incoming = null
-    }
-
-    Grab {
-        if (p.questions.size > 1 && !typing) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            p.questions.take(8).forEachIndexed { i, other ->
-                Box(Modifier.semantics { contentDescription = "${i + 1}번 문항으로" }.press { qid = other.id }.padding(vertical = 8.dp).padding(end = 10.dp)) {
-                    Number(i + 1, art = if (other.id == qid) Crayon.Blue else if (other.isEmpty) Crayon.Cream else Crayon.Yellow, size = if (other.id == qid) 30.dp else 26.dp)
-                }
-            }
-        }
-        Txt(titleOf(q, at), hand(if (typing) 19.0 else 23.0), Modifier.semantics { heading() }, lines = if (typing) 2 else 5)
-        if (q.prompt.isNotBlank() && !typing) Txt(q.prompt, plain(14.5, 1.5), Modifier.padding(top = 4.dp).press(label = "질문 펼치기") { whole = !whole }, color = Crayon.Soft, lines = if (whole) 12 else 2)
-    }
-    key(qid) {
-        Paper(field, "여기에 써 보세요", plain(17.0, 1.75), Modifier.weight(1f).fillMaxWidth().focusRequester(writing), label = "답변", padding = PaddingValues(start = 26.dp, end = 26.dp, bottom = 12.dp))
-    }
-    val text = field.text.toString()
-    val over = limit.isOver(text)
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Txt(limit.progress(text), hand(19.0), color = if (over) Crayon.Over else Crayon.Ink, lines = 1)
-            if (over) Txt("${format(limit.measure(text) - limit.max)}${limit.suffix} 넘쳤어요", plain(13.5, 1.3, 700), color = Crayon.Over, lines = 1)
-            else if (limit.unit == LimitUnit.CharsNoSpace) Txt("공백 제외", plain(13.5, 1.3), color = Crayon.Soft, lines = 1)
-        }
-        Link("되돌리기", enabled = field.undoState.canUndo) { field.undoState.undo() }
-        Link("다시", enabled = field.undoState.canRedo) { field.undoState.redo() }
-        if (typing) Link("완료") { focus.clearFocus() }
-    }
-    if (!typing) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.SpaceBetween) {
-            Link("지난 글") { pages.open(Page.Past(pid, qid)) }
-            CopyGlyph(text, "답변 복사")
-            Link("문항 고치기") { pages.open(Page.EditQuestion(pid, qid)) }
-        }
-        Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
-    }
-    // 빈 답변을 열면 바로 쓸 수 있게 키보드를 올린다.
-    val sheet = LocalSheet.current
-    LaunchedEffect(Unit) { if (q.isEmpty && !pages.calm) { while (sheet.t.isRunning) delay(30); if (!sheet.leaving) runCatching { writing.requestFocus() } } }
-}
-
-/** 지난 글. 3분마다, 그리고 많이 지우기 직전에 저절로 남은 글이다. */
-@Composable
-fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
-    val pages = LocalPages.current
-    val q = desk.project(pid)?.question(qid) ?: return Gone()
-    var list by remember { mutableStateOf<List<Snapshot>?>(null) }
-    var opened by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { list = desk.history(pid, qid).filter { it.content != q.content } }
-    Grab { Txt("지난 글", hand(29.0), Modifier.semantics { heading() }); Txt("눌러서 펼쳐 보고, 다시 가져올 수 있어요.", plain(14.5), color = Crayon.Soft) }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 26.dp)) {
-        val shown = list ?: return@LazyColumn
-        if (shown.isEmpty()) item { Txt("아직 남은 지난 글이 없어요. 쓰는 동안 저절로 남겨 둘게요.", plain(15.0), Modifier.padding(top = 20.dp), color = Crayon.Faint) }
-        items(shown, key = { it.id }) { s ->
-            val open = opened == s.id
-            Column(Modifier.fillMaxWidth().dashedLine().press(label = if (open) "접기" else "펼치기") { opened = if (open) null else s.id }.padding(vertical = 12.dp)) {
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                    Txt(whenWritten(s.at), hand(18.0), Modifier.weight(1f), lines = 1)
-                    Txt("${s.content.codePointCount(0, s.content.length)}자", plain(14.0), color = Crayon.Soft)
-                }
-                if (s.label.isNotBlank()) Txt(s.label.substringBefore(':'), plain(13.5, 1.4, 600), color = Crayon.Blue, lines = 1)
-                Txt(s.content, plain(15.0, 1.7), Modifier.padding(top = 4.dp), lines = if (open) Int.MAX_VALUE else 2)
-                if (open) Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.Center) {
-                    Btn("이 글로 바꾸기", R.drawable.btn_yellow) { desk.bringBack(pid, qid, s.content); pages.close() }
-                }
-            }
-        }
-    }
-    Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
-}
-
-@Composable
-private fun whenWritten(t: Long): String {
-    val at = Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault())
-    val day = when (at.toLocalDate()) { today() -> "오늘"; today().minusDays(1) -> "어제"; else -> "${at.monthValue}월 ${at.dayOfMonth}일" }
-    return "$day %02d:%02d".format(at.hour, at.minute)
 }
 
 // ---------- 문항 ----------
@@ -246,7 +133,13 @@ fun ColumnScope.EditQuestionPage(desk: Desk, pid: String, qid: String) {
         Line("문항") { Paper(title, "예) 지원 동기", plain(16.0, 1.5), Modifier.fillMaxWidth()) }
         Line("질문 원문") { Paper(prompt, "공고에 적힌 질문", plain(16.0, 1.6), Modifier.fillMaxWidth()) }
         LimitEditor(p.limitOf(q)) { now()?.let { cur -> desk.put(pid, cur.edit(limit = it)) } }
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.Center) { Link("이 문항 삭제", color = Crayon.Over) { pages.shut(Page.Answer(pid, qid)); pages.close(); desk.removeQuestion(pid, qid) } }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.Center) {
+            Link("이 문항 삭제", color = Crayon.Over) {
+                pages.answers.close(Page.Answer(pid, qid))
+                pages.close()
+                desk.removeQuestion(pid, qid)
+            }
+        }
     }
     Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }
@@ -339,11 +232,16 @@ fun ColumnScope.EditAppPage(desk: Desk, id: String) {
     val p = desk.project(id) ?: return Gone()
     val name = rememberTextFieldState(p.title); val role = rememberTextFieldState(p.role); val url = rememberTextFieldState(p.url)
     OnEdit(name, role, url) { desk.project(id)?.let { desk.put(it.edit(name = name.text.toString(), role = role.text.toString(), url = url.text.toString().trim())) } }
-    Grab { Txt("지원 정보", hand(29.0), Modifier.semantics { heading() }) }
+    Grab {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Txt("지원 정보", hand(29.0), Modifier.semantics { heading() })
+            if (p.isArchived) Tag("보관 중", art = R.drawable.tag_blue)
+        }
+    }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
         Line("회사 · 기관") { Paper(name, "이름 없는 지원서", plain(17.0, 1.4, 600), Modifier.fillMaxWidth(), single = true) }
         Line("직무") { Paper(role, "예) 콘텐츠 기획", plain(16.0, 1.4), Modifier.fillMaxWidth(), single = true) }
-        DueLine(p.deadline) { value -> desk.project(id)?.let { desk.put(it.edit(deadline = value)) } }
+        DueLine(p.deadline, p.isArchived) { value -> desk.project(id)?.let { desk.put(it.edit(deadline = value)) } }
         Line("공고 주소") { Paper(url, "https://", plain(15.0, 1.4), Modifier.fillMaxWidth(), single = true, keyboard = KeyboardOptions(keyboardType = KeyboardType.Uri)) }
         Txt("진행 상태", hand(16.0), Modifier.padding(top = 16.dp, bottom = 6.dp), color = Crayon.Blue)
         Choices(ProjectStatus.entries, p.status, { it.label }) { s -> desk.project(id)?.let { desk.put(it.edit(status = s)) } }
@@ -354,7 +252,7 @@ fun ColumnScope.EditAppPage(desk: Desk, id: String) {
 }
 
 @Composable
-private fun DueLine(value: String, change: (String) -> Unit) {
+private fun DueLine(value: String, archived: Boolean = false, change: (String) -> Unit) {
     val context = LocalContext.current
     val bell = LocalBell.current
     Line("마감") {
@@ -365,7 +263,9 @@ private fun DueLine(value: String, change: (String) -> Unit) {
             if (value.isNotEmpty()) Pick(Deadline.time(value), "마감 시간", hint = "시간") { context.pickTime(Deadline.time(value)) { change(value.take(10) + "T" + it) } }
         }
     }
-    if (value.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+    if (value.isNotEmpty() && archived) {
+        Txt("보관한 지원서는 마감을 알려 드리지 않아요.", plain(14.0), Modifier.padding(vertical = 8.dp), color = Crayon.Soft)
+    } else if (value.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         val shut = bell.on && !bell.allowed && bell.asked
         Txt(if (!bell.on) "마감 알림을 모두 꺼 두었어요." else if (shut) "핸드폰 설정에서 알림이 꺼져 있어요." else "3일 전, 하루 전, 당일 아침에 알려 드려요.", plain(14.0), Modifier.weight(1f), color = Crayon.Soft)
         if (shut) Link("설정 열기") { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }

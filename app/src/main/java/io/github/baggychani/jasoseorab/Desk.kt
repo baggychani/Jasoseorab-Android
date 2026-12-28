@@ -34,7 +34,7 @@ import java.io.OutputStream
 class Toast(val text: String, val undo: (() -> Unit)? = null)
 
 /** 지난 글에서 골라 편집기로 돌려보내는 글 */
-class Incoming(val questionId: String, val text: String)
+class Incoming(val projectId: String, val questionId: String, val text: String)
 
 /**
  * 화면과 저장소 사이. 화면의 글은 바로 바뀌고, 손을 멈추면 0.4초 뒤에, 쉬지 않고 쓰면 1초마다 파일로 저장된다.
@@ -77,7 +77,20 @@ class Desk(
         timer = scope.launch { delay(if (hold) 400 else (limit - now).coerceIn(0, 400)); flush() }
     }
 
-    private fun write(batch: Map<String, () -> Unit>) = batch.filterValues { runCatching(it).isSuccess }
+    // 직전 글을 남기지 못했다면 본문을 바꾸거나 PC에 삭제를 알리지 않고 다음 저장 때 함께 재시도한다.
+    private fun write(batch: Map<String, () -> Unit>): Map<String, () -> Unit> {
+        val blocked = mutableSetOf<String>()
+        // 같은 지원서의 다른 문항을 고치면 해당 지원서의 저장 순서가 뒤로 밀린다.
+        // 문항 삭제 쪽지는 항상 지원서까지 쓴 다음에 남긴다.
+        return batch.entries.sortedBy { it.key.startsWith("drop/") }.associate { it.toPair() }.filter { (key, save) ->
+            val kind = key.substringBefore('/')
+            val pid = key.substringAfter('/').substringBefore('/')
+            if ((kind == "project" || kind == "drop") && pid in blocked) return@filter false
+            val ok = runCatching(save).isSuccess
+            if (!ok && (kind == "keep" || kind == "project")) blocked += pid
+            ok
+        }
+    }
 
     /** 파일에 다 쓴 뒤에야 기다리는 글에서 뺀다. 그 사이에 더 고쳤으면 고친 글은 계속 기다린다. */
     private fun settle(batch: Map<String, () -> Unit>, done: Map<String, () -> Unit>) {
@@ -106,6 +119,7 @@ class Desk(
     private fun act(failure: String, work: suspend () -> Unit) = scope.launch {
         timer?.cancel()
         flush()
+        if (trouble) { toast = Toast(failure); return@launch }
         runCatching { work() }.onFailure { toast = Toast(failure); runCatching { reload() } }
     }
 
@@ -136,6 +150,9 @@ class Desk(
         val p = project(pid) ?: return
         val at = p.questions.indexOfFirst { it.id == qid }.takeIf { it >= 0 } ?: return
         val gone = p.questions[at]
+        if (gone.content.isNotBlank()) later("keep/$pid/$qid/${System.nanoTime()}") {
+            store.keep(pid, qid, gone.content, "guard", "문항 삭제 전 보관: ${gone.title}")
+        }
         put(p.withQuestions(p.questions.filterNot { it.id == qid }))
         later("drop/$pid/$qid") { store.drop(pid, qid) } // PC에서도 빼도록 적어 둔다.
         toast = Toast("문항을 삭제했어요") {
@@ -143,14 +160,26 @@ class Desk(
         }
     }
 
-    suspend fun history(pid: String, qid: String): List<Snapshot> { flush(); return withContext(disk) { store.history(pid, qid).asReversed() } }
+    suspend fun history(pid: String, qid: String): List<Snapshot> {
+        flush()
+        return withContext(disk) { store.history(pid, qid).asReversed().sortedByDescending { it.starred } }
+    }
+
+    suspend fun markHistory(pid: String, qid: String, row: Snapshot?, name: String, starred: Boolean): Snapshot {
+        flush()
+        val content = project(pid)?.question(qid)?.content ?: error("문항이 없어요.")
+        return withContext(NonCancellable + disk) {
+            if (row == null) store.rememberAnswer(pid, qid, content, name)
+            else store.editHistory(pid, qid, row.id, name, starred)
+        }
+    }
 
     /** 지난 글을 편집기로 가져온다. 지금 글을 먼저 지난 글로 남기고, 바로 이어서 저장한다. */
     fun bringBack(pid: String, qid: String, text: String) {
         val now = project(pid)?.question(qid)?.content ?: return
         if (now.isNotBlank()) later("keep/$pid/$qid/${System.nanoTime()}") { store.keep(pid, qid, now, "guard", "지난 글로 바꾸기 직전") }
         write(pid, qid, text)
-        incoming = Incoming(qid, text)
+        incoming = Incoming(pid, qid, text)
     }
 
     // ---------- 소재와 스펙 ----------
@@ -196,10 +225,11 @@ class Desk(
         toast = Toast("휴지통에 버렸어요") { restore(item, quiet = true) }
     }
 
-    fun restore(item: TrashItem, quiet: Boolean = false) = act("되돌리지 못했어요") {
-        withContext(disk) { store.restore(item) }
+    fun restore(item: TrashItem, quiet: Boolean = false) = act("되돌리지 못해 휴지통에 두었어요") {
+        val copied = withContext(disk) { store.restore(item) }
         reload()
-        if (!quiet) toast = Toast("되돌렸어요")
+        if (copied) toast = Toast("서랍에 다른 글이 있어 사본으로 되돌렸어요")
+        else if (!quiet) toast = Toast("되돌렸어요")
     }
 
     fun purge(item: TrashItem) = act("지우지 못했어요") { withContext(disk) { store.purge(item) }; reload() }
@@ -216,6 +246,7 @@ class Desk(
     /** PC와 핸드폰에서 다르게 고친 글 가운데 하나를 고른다. 보여 준 뒤에 글이 바뀌었으면 고르지 않는다. */
     suspend fun choose(ask: Ask, phone: Boolean) {
         flush()
+        if (waiting.isNotEmpty() || receiving) { toast = Toast("남은 글을 저장한 뒤 다시 골라 주세요"); return }
         val done = runCatching { withContext(NonCancellable + disk) { store.choose(ask, phone) } }.getOrDefault(false)
         runCatching { reload() }
         toast = Toast(if (done) "고른 글로 맞췄어요" else "그사이에 글이 바뀌었어요. 다시 봐 주세요")
@@ -230,22 +261,26 @@ class Desk(
     }
 
     /** 고친 글을 PC에 전할 글로 적어 두고, PC가 아직 받지 않은 것을 모두 돌려준다. */
-    suspend fun notes(): List<Note> { flush(); return withContext(NonCancellable + disk) { store.writeNotes(); store.openNotes() } }
+    suspend fun notes(): List<Note> {
+        flush()
+        if (waiting.isNotEmpty() || receiving) return emptyList()
+        return withContext(NonCancellable + disk) { store.writeNotes(); store.openNotes() }
+    }
     suspend fun markSent(ids: Set<String>) = withContext(NonCancellable + disk) { store.markSent(ids) }
 
     // ---------- 백업과 예시 ----------
     suspend fun importBackup(file: File): Result<ImportResult> {
         timer?.cancel()
         flush()
+        if (waiting.isNotEmpty() || receiving) return Result.failure(IllegalStateException("핸드폰의 글을 다 저장한 뒤에 다시 해 주세요."))
         receiving = true
-        val result = runCatching { withContext(disk) { store.importBackup(file) } }
-        runCatching { reload() }
-        receiving = false
-        return result
+        try { return runCatching { withContext(NonCancellable + disk) { store.importBackup(file) } } }
+        finally { withContext(NonCancellable) { runCatching { reload() }; receiving = false } }
     }
 
     suspend fun exportBackup(open: () -> OutputStream?): Boolean {
         flush()
+        if (waiting.isNotEmpty() || receiving) return false
         return runCatching { withContext(disk) { store.exportBackup(open() ?: error("파일을 열 수 없음")) } }.isSuccess
     }
 
@@ -260,15 +295,8 @@ class Desk(
 
     /** 손대지 않은 예시는 바로 지우고, 고쳐 쓴 예시는 휴지통에 둔다. */
     fun clearSamples() = act("예시를 지우지 못했어요") {
-        val fresh = Samples.make()
-        withContext(disk) {
-            for (p in shelf.projects) if (Samples.owns(p.id)) store.deleteProject(p.id).let { item ->
-                if (fresh.projects.find { it.id == p.id }?.questions?.map { it.content } == p.questions.map { it.content }) store.purge(item)
-            }
-            for (m in shelf.materials) if (Samples.owns(m.id)) store.deleteMaterial(m.id).let { item -> if (fresh.materials.any { it.id == m.id && it.notes == m.notes }) store.purge(item) }
-            for (c in shelf.specs) if (Samples.owns(c.id)) store.deleteSpec(c.id).let { item -> if (fresh.specs.any { it.id == c.id && it["name"] == c["name"] && it.notes == c.notes }) store.purge(item) }
-        }
+        val kept = withContext(disk) { store.clearSamples(Samples::make) }
         reload()
-        toast = Toast("예시를 지웠어요")
+        toast = Toast(if (kept == 0) "예시를 지웠어요" else "고쳐 쓴 예시 ${kept}건은 휴지통에 남겼어요")
     }
 }

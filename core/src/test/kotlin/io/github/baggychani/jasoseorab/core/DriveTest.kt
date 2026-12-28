@@ -71,6 +71,22 @@ class DriveTest {
         assertEquals(listOf("old-1"), pc.folders().map { it.id })
     }
 
+    @Test fun `별표만 달라져도 다시 받고 겹친 파일은 덮지 않는다`() {
+        open()
+        val dir = "Jasoseorab/history/${bakery.id}"
+        drive.put("$dir/$q.jsonl", obj("id" to "h1", "t" to 3, "content" to "반죽").stringify())
+        val path = "$dir/marks/$q.json"
+        drive.put(path, """{"h1":{"name":"첫날","starred":false}}""")
+        val first = pc.read(pc.folders().single())!!
+        store.receive(first)
+        assertEquals("첫날", store.history(bakery.id, q).single().name)
+        drive.put(path, """{"h1":{"name":"두 번째","starred":true}}""")
+        store.receive(pc.read(pc.folders().single(), first.mark)!!)
+        assertTrue(store.history(bakery.id, q).single().starred)
+        drive.twin(path, "{}")
+        assertEquals(Why.Unsettled, why(::receive))
+    }
+
     @Test fun `겹쳐 있거나 읽을 수 없으면 합치지 않는다`() {
         link(); write("핸드폰에서 고친 답변")
         val twin = drive.twin("Jasoseorab/projects/${bakery.id}.json", bakery.edit(name = "겹친 빵집").json.stringify())

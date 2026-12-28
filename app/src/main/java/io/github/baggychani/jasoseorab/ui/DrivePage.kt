@@ -76,7 +76,7 @@ private fun whenIs(at: Long): String {
 /** 첫 화면의 PC 그림. 이어짐은 체크, 맞추는 중은 도는 화살표, 문제는 주황 느낌표, 고를 글은 개수, 아직이면 꺼진 화면에 더하기다. */
 @Composable
 fun LinkPic(link: PcLink, enabled: Boolean, calm: Boolean, modifier: Modifier, onClick: (Rect) -> Unit) {
-    val warn = link.linked && link.trouble != null && link.trouble?.why !in listOf(Why.Offline, Why.Busy)
+    val warn = link.linked && (link.account == null || (link.trouble != null && link.trouble?.why !in listOf(Why.Offline, Why.Busy)))
     val busy = link.doing != null
     val asks = if (link.linked && !busy && !warn) link.standing.choosing.size else 0
     val (art, words) = when {
@@ -103,9 +103,12 @@ fun ColumnScope.DrivePage(desk: Desk, link: PcLink) {
     val google = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { link.answered(it.data) }
     val ask = { screen: PendingIntent -> google.launch(IntentSenderRequest.Builder(screen.intentSender).build()) }
     val doing = link.doing
-    Grab { Txt(if (link.linked) "PC와 연동되어 있어요" else "PC 연동", hand(29.0), Modifier.semantics { heading() }) }
+    val needsAccount = link.linked && link.account == null
+    Grab { Txt(if (link.linked && !needsAccount) "PC와 연동되어 있어요" else "PC 연동", hand(29.0), Modifier.semantics { heading() }) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp), Arrangement.spacedBy(12.dp)) {
-        if (link.linked) {
+        if (needsAccount) {
+            Txt("PC와 이어서 맞추려면 이전에 쓰던 구글 계정을 골라 주세요. 같은 PC 폴더를 확인한 뒤에 글을 보내요.", plain(16.0, 1.65))
+        } else if (link.linked) {
             link.account?.takeIf { it.isNotEmpty() }?.let { Txt("$it 의 구글 드라이브", plain(15.0, weight = 600), color = Crayon.Blue) }
             Txt("PC에서 쓴 글이 여기에 나타나고, 핸드폰에서 고친 글은 PC로 가요. 앱을 열 때마다 알아서 맞춰요.", plain(16.0, 1.65))
         } else {
@@ -118,7 +121,8 @@ fun ColumnScope.DrivePage(desk: Desk, link: PcLink) {
             for (folder in link.choices) StripButton(folder.name, hint = "마지막으로 바뀐 때 ${whenIs(folder.changed)}") { link.choose(folder) }
         } else if (link.linked) {
             // 구글의 허락은 시간이 지나면 끝날 수 있다. 글은 그대로 두고 허락만 다시 받는다.
-            if (doing == null && link.trouble?.why in listOf(Why.Login, Why.Permission, Why.Closed)) NewButton("다시 허용하기") { link.link(ask) }
+            if (doing == null && needsAccount) NewButton("구글 계정 고르기") { link.link(ask) }
+            else if (doing == null && link.trouble?.why in listOf(Why.Login, Why.Permission, Why.Closed)) NewButton("다시 허용하기") { link.link(ask) }
             else StripButton(if (doing != null) "맞추는 중" else "지금 맞추기", enabled = doing == null, hint = doing ?: if (link.syncedAt > 0) "${whenIs(link.syncedAt)} 맞췄어요" else "아직 맞추지 않았어요") { link.sync() }
         } else NewButton(if (doing != null) "연동하는 중이에요" else "구글 계정으로 연동", enabled = doing == null) { link.link(ask) }
         if (!link.linked && doing != null) Txt(doing, plain(15.0, weight = 700), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Crayon.Blue)
@@ -137,8 +141,11 @@ fun ColumnScope.DrivePage(desk: Desk, link: PcLink) {
                 Told("고를 글 ${s.choosing.size}개", "핸드폰과 PC에서 서로 다르게 고친 글이에요. 눌러서 두 글을 보고 골라 주세요. PC에서 골라도 돼요. 그때까지 둘 다 그대로 있어요.", emptyList())
                 for (ask in s.choosing) StripButton(ask.name, hint = listOf(ask.question, ask.label).filter(String::isNotBlank).joinToString(" · "), enabled = doing == null) { pages.open(Page.Choose(ask.key), it) }
             }
-            if (s.unsent.isNotEmpty()) Told("아직 올리지 못한 글 ${s.unsent.size}개", "핸드폰에 저장돼 있고, 인터넷이 되면 올라가요.", s.unsent)
-            if (s.waiting.isNotEmpty()) Told("PC로 가는 글 ${s.waiting.size}개", if (link.pcListens) "드라이브에 올렸어요. PC에서 자소서랍을 열면 나타나요." else "드라이브에 올려 두었어요. PC 자소서랍을 1.5.0 이상으로 업데이트하고 열면 나타나요.", s.waiting)
+            if (s.unsent.isNotEmpty()) Told("아직 올리지 못한 글 ${s.unsent.size}개", if (needsAccount) "핸드폰에 저장해 두었어요." else "핸드폰에 저장돼 있고, 인터넷이 되면 올라가요.", s.unsent)
+            if (s.waiting.isNotEmpty()) {
+                val how = if (link.pcListens || needsAccount) "드라이브에 올렸어요. PC에서 자소서랍을 열어 주세요." else "드라이브에 올렸어요. PC 자소서랍을 업데이트하고 열어 주세요."
+                Told("PC로 가는 글 ${s.waiting.size}개", "$how 보관 상태와 지난 글의 이름·별표는 이 기능을 지원하는 PC판에서 받아요.", s.waiting)
+            }
             var sure by remember { mutableStateOf(false) }
             Link(if (sure) "한 번 더 누르면 연결을 끊어요" else "연결 끊기", Modifier.align(Alignment.End), if (sure) Crayon.Over else Crayon.Soft, doing == null) { if (sure) { link.unlink(); sure = false } else sure = true }
         }
