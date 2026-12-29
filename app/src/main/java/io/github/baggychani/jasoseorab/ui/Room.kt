@@ -268,8 +268,9 @@ private fun HomeActions(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enab
     val all = desk.shelf.projects
     val writing = remember(all) { all.filter { !it.isArchived && it.status == ProjectStatus.Writing } }
     val active = pages.answers.layout.active
-    val last = remember(writing, active) {
-        val open = writing.find { it.id == active?.pid }
+    val last = remember(all, active) {
+        // 직접 열었던 문항은 아직 한 글자도 쓰지 않았어도 다른 답변보다 먼저 보여 준다.
+        val open = active?.let { tab -> all.find { it.id == tab.pid && !it.isArchived } }
         val question = active?.let { open?.question(it.qid) }
         if (open != null && question != null) open to question
         else writing.asSequence().flatMap { p -> p.questions.asSequence().filterNot { it.isEmpty }.map { p to it } }

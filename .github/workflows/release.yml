@@ -89,9 +89,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GO: ${{ steps.look.outputs.go }}
         run: |
-          # 아직 게시한 버전이 없거나 연습이면 같은 앱을 두 번 설치해 본다. 연습 때는 열쇠가 달라 게시된 앱 위에 설치할 수 없다.
+          # 연습용 서명으로만 같은 앱을 두 번 설치한다. 정식 배포는 직전 공개 APK를 검증해야 계속한다.
           old=$(ls out/*.apk)
-          if [ "$GO" = publish ] && gh release download --pattern '*.apk' --dir old 2>/dev/null; then old=$(ls old/*.apk); fi
+          if [ "$GO" = publish ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/previous.json"
+            previous=$(jq -er '.tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))' "$RUNNER_TEMP/previous.json")
+            name="Jasoseorab-${previous#v}.apk"
+            digest=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .digest' "$RUNNER_TEMP/previous.json")
+            gh release download "$previous" --pattern "$name" --dir old
+            old="old/$name"
+            test "sha256:$(sha256sum "$old" | cut -d' ' -f1)" = "$digest"
+            echo "설치 시험: $previous → $(basename out/*.apk)"
+          fi
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           tools="$ANDROID_HOME/cmdline-tools/latest/bin" image='system-images;android-34;default;x86_64'

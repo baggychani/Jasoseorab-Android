@@ -231,15 +231,12 @@ internal class AnswerTabs(val desk: Desk, private val prefs: SharedPreferences, 
         private set
 
     init {
-        // 안드로이드가 종이를 자동 복원한 경우에도 탭을 옮기기 전의 첫 문항으로 돌아가지 않는다.
+        // 안드로이드가 펼쳐 둔 답변 종이를 복원할 때만 마지막 탭으로 맞춘다.
+        // 새로 시작하면 종이를 꺼내지 않는다. 홈에서 ‘이어서 쓰기’를 누를 때 같은 배치를 쓴다.
         val active = layout.active
         if (session.writing && active != null) {
             val index = pages.stack.indexOfLast { it.page is Page.Answer }
             if (index >= 0) pages.stack[index] = Sheet(active, null, shown = true)
-            else if (pages.stack.isEmpty()) {
-                pages.stack += Sheet(Page.App(active.pid), null, shown = true)
-                pages.stack += Sheet(active, null, shown = true)
-            }
         }
     }
 

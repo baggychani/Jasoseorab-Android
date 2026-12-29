@@ -1,5 +1,6 @@
 package io.github.baggychani.jasoseorab
 
+import android.content.Context
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
@@ -21,10 +22,12 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.Lifecycle
 import io.github.baggychani.jasoseorab.core.DriveTrouble
 import io.github.baggychani.jasoseorab.core.FakeDrive
 import io.github.baggychani.jasoseorab.core.FakeHub
@@ -36,6 +39,10 @@ import io.github.baggychani.jasoseorab.core.Question
 import io.github.baggychani.jasoseorab.core.Shelf
 import io.github.baggychani.jasoseorab.core.Store
 import io.github.baggychani.jasoseorab.core.Updates
+import io.github.baggychani.jasoseorab.ui.AnswerLayout
+import io.github.baggychani.jasoseorab.ui.AnswerPosition
+import io.github.baggychani.jasoseorab.ui.AnswerSession
+import io.github.baggychani.jasoseorab.ui.Page
 import io.github.baggychani.jasoseorab.core.stringify
 import io.github.baggychani.jasoseorab.core.Spec
 import io.github.baggychani.jasoseorab.core.SpecKind
@@ -147,6 +154,50 @@ class ScreenTest {
         rule.onNodeWithText("마감 D-3").assertDoesNotExist()
         tap("보관함")
         rule.onNodeWithText("달팽이문고").assertExists()
+    }
+
+    @Test fun `쓰던 탭이 있어도 새로 열면 홈에서 시작하고 빈 문항도 두 칸 그대로 이어 쓴다`() {
+        val first = Question.new("지원 동기", Limit()).write("동네 도서관에서 만났습니다.", 1)
+        val second = Question.new("입사 후 계획", Limit())
+        val p = Project.new("봄날서점", "판매", "", Limit(), listOf(first, second))
+        val a = Page.Answer(p.id, first.id)
+        val b = Page.Answer(p.id, second.id)
+        val layout = AnswerLayout().open(a).open(b, beside = true).open(b).resize(.6f)
+        val cursor = AnswerPosition(3, 3, 0)
+        val previous = AnswerSession(layout, mapOf(a to cursor), writing = true)
+        val prefs = app.getSharedPreferences("answers", Context.MODE_PRIVATE)
+        fun session() = AnswerSession.read(prefs.getString("session", null)) { true }
+        rule.runOnUiThread {
+            app.desk.put(p)
+            prefs.edit().putString("session", previous.encode()).apply()
+        }
+        // 새 실행과 같이 안드로이드가 펼쳐 줄 종이는 없고 핸드폰에 저장된 탭만 있다.
+        val scenario = rule.activityRule.scenario
+        scenario.recreate()
+        rule.waitForIdle()
+        field("윗칸 답변").assertDoesNotExist()
+        rule.onNodeWithText("2번 문항 · 0자").assertExists()
+        shot("홈-빈 문항 이어쓰기")
+        tap("이어서 쓰기")
+        field("아랫칸 답변").assertExists()
+        assertEquals(layout, session().layout)
+        assertEquals(cursor, session().positions[a])
+
+        // 잠깐 다른 앱을 보거나 안드로이드가 화면을 다시 만들 때는 그대로 쓰던 칸으로 돌아온다.
+        field("윗칸 답변").performSemanticsAction(SemanticsActions.RequestFocus) { it() }
+        rule.waitForIdle()
+        scenario.moveToState(Lifecycle.State.CREATED)
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.waitForIdle()
+        field("윗칸 답변").assertExists()
+        scenario.recreate()
+        rule.waitForIdle()
+        field("아랫칸 답변").assertExists()
+        assertEquals(layout.open(a), session().layout)
+        rule.runOnUiThread { app.bell.opening = p.id }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("정보 고치기").assertExists()
+        field("윗칸 답변").assertDoesNotExist()
     }
 
     @Test fun `현재 답변을 지난 글에 남기고 별표와 이름을 바꿔도 본문은 그대로다`() {

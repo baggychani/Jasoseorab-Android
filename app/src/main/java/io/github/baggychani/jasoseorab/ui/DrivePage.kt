@@ -144,7 +144,7 @@ fun ColumnScope.DrivePage(desk: Desk, link: PcLink) {
             if (s.unsent.isNotEmpty()) Told("아직 올리지 못한 글 ${s.unsent.size}개", if (needsAccount) "핸드폰에 저장해 두었어요." else "핸드폰에 저장돼 있고, 인터넷이 되면 올라가요.", s.unsent)
             if (s.waiting.isNotEmpty()) {
                 val how = if (link.pcListens || needsAccount) "드라이브에 올렸어요. PC에서 자소서랍을 열어 주세요." else "드라이브에 올렸어요. PC 자소서랍을 업데이트하고 열어 주세요."
-                Told("PC로 가는 글 ${s.waiting.size}개", "$how 보관 상태와 지난 글의 이름·별표는 이 기능을 지원하는 PC판에서 받아요.", s.waiting)
+                Told("PC로 가는 글 ${s.waiting.size}개", "$how 보관 상태와 지난 글의 이름·별표는 PC판 1.6.3부터 받아요.", s.waiting)
             }
             var sure by remember { mutableStateOf(false) }
             Link(if (sure) "한 번 더 누르면 연결을 끊어요" else "연결 끊기", Modifier.align(Alignment.End), if (sure) Crayon.Over else Crayon.Soft, doing == null) { if (sure) { link.unlink(); sure = false } else sure = true }
