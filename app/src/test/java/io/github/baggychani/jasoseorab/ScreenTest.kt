@@ -58,6 +58,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -493,6 +494,8 @@ class ScreenTest {
         hub.publish("9.9.9", 999, apk, sha256 = "0".repeat(64))
         if (BuildConfig.DEBUG) assertTrue(!app.update.on)
         val authority = "${app.packageName}.files"
+        // 앞선 공유 시험의 임시 폴더 대신 이번 앱의 manifest와 캐시 경로를 등록한다.
+        Robolectric.setupContentProvider(androidx.core.content.FileProvider::class.java)
         // AndroidX FileProvider는 경계를 '/'로 검사한다. Windows에서만 파일 주소를 대신 발급한다.
         if (File.separatorChar == '\\') {
             val dir = File(app.cacheDir, "update").canonicalFile

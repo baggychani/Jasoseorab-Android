@@ -3,6 +3,7 @@ package io.github.baggychani.jasoseorab
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import io.github.baggychani.jasoseorab.core.Limit
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.Question
@@ -17,6 +18,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -82,6 +84,8 @@ class ProjectExportTest {
 
     @Test fun `같은 지원서를 다시 공유해도 이전 파일과 새 답변이 섞이지 않는다`() {
         val app = RuntimeEnvironment.getApplication()
+        // 같은 authority라도 Robolectric의 앱 경로는 시험마다 달라진다.
+        Robolectric.setupContentProvider(FileProvider::class.java)
         fun share(answer: String): Uri {
             // Windows에서는 FileProvider가 경계로 쓰는 '/'와 실제 파일 구분자가 다르다.
             val chooser = if (File.separatorChar != '\\') app.projectShareIntent(sample(answer), ExportFormat.TXT)
