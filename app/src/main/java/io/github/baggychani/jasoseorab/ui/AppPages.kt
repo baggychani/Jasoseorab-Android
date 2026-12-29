@@ -88,12 +88,13 @@ fun ColumnScope.AppPage(desk: Desk, link: PcLink, id: String) {
             }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 16.dp)) {
                 itemsIndexed(p.questions, key = { _, q -> q.id }) { i, q ->
-                    Column(Modifier.padding(bottom = 22.dp).press(label = "답변 쓰기") { pages.open(Page.Answer(id, q.id), it) }) {
-                        Row(Modifier.fillMaxWidth().asked().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp)) {
+                    // 답변과 다음 문항 사이는 문항과 제 답변 사이보다 넓다.
+                    Column(Modifier.padding(top = 6.dp, bottom = 50.dp).press(label = "답변 쓰기") { pages.open(Page.Answer(id, q.id), it) }) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp)) {
                             Number(i + 1, art = if (i % 2 == 0) Crayon.Yellow else Crayon.Blue)
                             Txt(titleOf(q, i), hand(19.0, 1.4), Modifier.weight(1f).padding(top = 1.dp))
                         }
-                        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
+                        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = AskGap)) {
                             if (q.isEmpty) Txt("눌러서 쓰기", plain(15.0), color = Crayon.Faint) else Txt(q.content, plain(16.0, 1.75))
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                                 val limit = p.limitOf(q)

@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -106,28 +107,26 @@ internal fun TabStrip(tabs: AnswerTabs, drag: TabDrag, wide: Boolean, add: () ->
     }
     Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically) {
         Back()
-        LazyRow(Modifier.weight(1f), state = strip, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyRow(Modifier.weight(1f), state = strip, horizontalArrangement = Arrangement.spacedBy(if (layout.items.size > 1) 6.dp else 0.dp)) {
             items(layout.items, key = { it.note()!! }) { tab ->
                 val p = tabs.desk.project(tab.pid) ?: return@items
                 val n = p.questions.indexOfFirst { it.id == tab.qid } + 1
                 val active = tab == layout.active
                 val name = p.nameTag(opened)
                 val title = "$name ${n}번"
-                val color = if (active) Crayon.Cream else Crayon.Ink
-                val tag = when {
-                    active -> R.drawable.btn_blue
-                    tab in layout.pair -> R.drawable.btn_yellow
-                    else -> R.drawable.btn_cream
-                }
+                val alone = layout.items.size == 1
+                val color = if (active) Crayon.Ink else Crayon.Soft.copy(alpha = .62f)
                 val handle = remember { Place() }
-                // 세로 화면에서도 두 탭은 온전히 보이게 하고 선택한 탭에만 닫기를 둔다.
-                val close = wide || active
+                // 하나뿐이면 제목처럼 글씨만 두고, 여럿이면 지금 쓰는 것에만 진한 글씨와 밑줄, 닫기를 둔다.
+                val close = !alone && active
                 val width = when {
+                    alone -> Modifier.fillParentMaxWidth()
                     wide -> Modifier.width(158.dp)
-                    layout.items.size == 1 -> Modifier.width(152.dp)
                     else -> Modifier.fillParentMaxWidth(if (active) .55f else .425f)
                 }
-                Row(width.height(40.dp).art(tag), verticalAlignment = Alignment.CenterVertically) {
+                Row(width.height(40.dp).drawBehind {
+                    if (!alone) drawLine(if (active) Crayon.Ink else Crayon.Line, Offset(0f, size.height), Offset(size.width, size.height), (if (active) 2.dp else 1.dp).toPx())
+                }, verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).fillMaxHeight().place(handle)
                         .semantics { contentDescription = "$title 탭"; selected = active }
                         .pointerInput(tab, wide) {
@@ -146,14 +145,15 @@ internal fun TabStrip(tabs: AnswerTabs, drag: TabDrag, wide: Boolean, add: () ->
                             } finally { drag.point = Offset.Unspecified }
                         }
                         .press { if (!active) { focus.clearFocus(); tabs.open(tab) } }
-                        .padding(start = 9.dp, end = if (close) 0.dp else 9.dp),
-                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        FitTxt(name, hand(16.5), Modifier.weight(1f, false), color = color)
-                        Txt("${n}번", plain(13.0, 1.3), Modifier.padding(start = 3.dp), color = color)
+                        .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        val style = plain(if (alone) 17.0 else 15.0, 1.3, if (active) 700 else 500)
+                        FitTxt(name, style, Modifier.weight(1f, false), color = color)
+                        Txt("${n}번", style, Modifier.padding(start = 4.dp), color = color, lines = 1)
                     }
-                    if (close) Box(Modifier.width(36.dp).fillMaxHeight().semantics { contentDescription = "$title 탭 닫기" }
+                    if (close) Box(Modifier.width(30.dp).fillMaxHeight().semantics { contentDescription = "$title 탭 닫기" }
                         .press { if (active) focus.clearFocus(); tabs.close(tab) }, Alignment.Center) {
-                        Txt("×", plain(20.0, 1.0), color = color)
+                        Txt("×", plain(18.0, 1.0), color = Crayon.Soft)
                     }
                 }
             }

@@ -33,6 +33,8 @@ object Crayon {
     val Soft = Color(0xFF3F4459)
     val Blue = Color(0xFF2E469E)
     val Cream = Color(0xFFFFFAF0)
+    /** 글을 쓰는 종이의 바탕 */
+    val Paper = Color(0xFFFEF7E8)
     val Line = Color(0xFFD9C294)
     /** 아직 쓰지 않은 칸의 글씨. 쓴 글과 한눈에 구분되게 아주 옅다. */
     val Faint = Color(0x5C20243A)

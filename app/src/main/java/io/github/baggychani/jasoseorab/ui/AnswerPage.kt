@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.baggychani.jasoseorab.Desk
 import io.github.baggychani.jasoseorab.R
@@ -181,7 +183,7 @@ private fun SingleHeading(p: Project, q: Question, tabs: AnswerTabs, typing: Boo
         }
     }
     val compact = typing || short
-    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).asked().padding(horizontal = 12.dp, vertical = if (compact) 5.dp else 9.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = if (compact) 0.dp else 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (p.isArchived) Tag("보관 중", Modifier.padding(end = 6.dp), art = R.drawable.tag_blue)
             Txt(titleOf(q, at), hand(if (compact) 18.0 else 20.0, 1.35), Modifier.weight(1f).semantics { heading() }, lines = if (compact) 1 else 3)
@@ -193,7 +195,7 @@ private fun SingleHeading(p: Project, q: Question, tabs: AnswerTabs, typing: Boo
 }
 
 @Composable
-private fun AnswerField(tabs: AnswerTabs, draft: AnswerDraft, request: FocusRequester, label: String, modifier: Modifier, split: Boolean) {
+private fun AnswerField(tabs: AnswerTabs, draft: AnswerDraft, request: FocusRequester, label: String, modifier: Modifier, split: Boolean, gap: Dp = AskGap) {
     val pad = if (split) 16.dp else 26.dp
     Paper(
         draft.field, "여기에 써 보세요", if (split) plain(16.0, 1.6) else plain(17.0, 1.75),
@@ -201,7 +203,7 @@ private fun AnswerField(tabs: AnswerTabs, draft: AnswerDraft, request: FocusRequ
             draft.focused = focus.isFocused
             if (focus.isFocused && draft.tab != tabs.layout.active) tabs.open(draft.tab)
         },
-        label = label, padding = PaddingValues(start = pad, end = pad, top = if (split) 6.dp else 10.dp, bottom = if (split) 4.dp else 12.dp),
+        label = label, padding = PaddingValues(start = pad, end = pad, top = gap, bottom = if (split) 4.dp else 12.dp),
         scroll = draft.scroll,
     )
 }
@@ -217,7 +219,7 @@ private fun SplitAnswers(tabs: AnswerTabs, wide: Boolean, tiny: Boolean, divider
         val compact = tiny || (!wide && maxHeight < 298.dp)
         val showHeading = wide || maxHeight >= 165.dp
         SideEffect { headed(showHeading) }
-        val minimum = if (wide) .3f else (with(LocalDensity.current) { (if (compact) 65.dp else 79.dp).toPx() } / span).coerceAtMost(.5f)
+        val minimum = if (wide) .3f else (with(LocalDensity.current) { (if (compact) 65.dp else 104.dp).toPx() } / span).coerceAtMost(.5f)
         val share = layout.share.coerceIn(minimum, 1f - minimum)
         val pane: @Composable (Page.Answer, Modifier, String) -> Unit = { tab, modifier, side ->
             val p = tabs.desk.project(tab.pid)
@@ -226,10 +228,10 @@ private fun SplitAnswers(tabs: AnswerTabs, wide: Boolean, tiny: Boolean, divider
             if (p != null && q != null && draft != null) Column(modifier) {
                 val active = layout.active == tab
                 val num = p.questions.indexOfFirst { it.id == q.id } + 1
-                val label = listOfNotNull("보관 중".takeIf { p.isArchived }, p.nameTag(opened), "${num}번", q.title.takeIf { it.isNotBlank() }).joinToString(" · ")
+                val label = listOfNotNull("보관 중".takeIf { p.isArchived }, p.nameTag(opened).takeIf { opened.size > 1 }, "${num}번", q.title.takeIf { it.isNotBlank() }).joinToString(" · ")
                 if (showHeading) Row(Modifier.fillMaxWidth().semantics { selected = active }
                     .press(label = "${side}에서 쓰기") { tabs.open(tab); request(tab).requestFocus() }
-                    .padding(horizontal = 6.dp).asked(active).padding(horizontal = 10.dp, vertical = if (compact) 1.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .padding(start = 16.dp, end = 16.dp, top = if (compact) 1.dp else 10.dp, bottom = if (compact) 1.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (active) Txt("✎ ", plain(15.0, 1.15), color = Crayon.Blue)
                     Txt(label, hand(if (compact) 15.0 else 18.0), Modifier.weight(1f).semantics { heading() }, color = if (active) Crayon.Blue else Crayon.Soft, lines = 1)
                     val limit = p.limitOf(q)
@@ -242,7 +244,7 @@ private fun SplitAnswers(tabs: AnswerTabs, wide: Boolean, tiny: Boolean, divider
                         Txt(progress, plain(13.0, 1.3), Modifier.padding(start = 6.dp), color = if (over) Crayon.Over else Crayon.Soft, lines = 1)
                     }
                 }
-                AnswerField(tabs, draft, request(tab), "$side 답변", Modifier.weight(1f).fillMaxWidth(), split = true)
+                AnswerField(tabs, draft, request(tab), "$side 답변", Modifier.weight(1f).fillMaxWidth(), split = true, gap = if (compact) 4.dp else 34.dp)
             } else Box(modifier)
         }
         if (wide) Row(Modifier.fillMaxSize()) {
@@ -283,7 +285,7 @@ private fun Divider(tabs: AnswerTabs, wide: Boolean, span: Float, divider: Place
             val middle = if (wide) Offset(0f, center.y) else Offset(center.x, 0f)
             drawLine(Crayon.Line, center - middle, center + middle, 1.5.dp.toPx(), StrokeCap.Round)
         }, Alignment.Center) {
-        Box((if (wide) Modifier.width(32.dp).height(52.dp) else Modifier.width(60.dp).height(32.dp)).art(R.drawable.btn_cream), Alignment.Center) {
+        Box((if (wide) Modifier.width(32.dp).height(52.dp) else Modifier.width(60.dp).height(32.dp)).background(Crayon.Paper), Alignment.Center) {
             Txt(if (wide) "⇄" else "⇅", plain(20.0, 1.1), color = Crayon.Blue)
         }
     }

@@ -82,7 +82,7 @@ fun Modifier.art(@DrawableRes id: Int): Modifier {
 }
 
 /** 노란 종이와 크림색 종이를 조금 밝게 깐다. 파란 종이와 어두운 테두리는 그대로다. */
-private fun airy(id: Int) = when (id) {
+internal fun airy(id: Int) = when (id) {
     R.drawable.cab, R.drawable.head, R.drawable.card_blue, R.drawable.sheet_blue, R.drawable.btn_blue, R.drawable.tag_blue -> null
     R.drawable.front_a, R.drawable.front_b, R.drawable.front_c, R.drawable.strip_yellow, R.drawable.note_yellow, R.drawable.tag_yellow, R.drawable.tag_orange -> Sunny
     else -> Milky

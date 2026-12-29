@@ -260,7 +260,7 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
                     val t = if (sheet.tossed) sheet.t.value else sheet.near(h)
                     val out = lerp(0f, maxOf(14.dp.toPx(), w * .036f), t)
                     val high = if (sheet.tossed) h else tall(sheet, w, h, t)
-                    fun lay(art: ImageBitmap, seen: Float) = drawImage(art, dstOffset = IntOffset(-out.roundToInt(), -out.roundToInt()), dstSize = IntSize((w + 2 * out).roundToInt(), (high + 2 * out).roundToInt()), alpha = seen)
+                    fun lay(art: ImageBitmap, seen: Float) = drawImage(art, dstOffset = IntOffset(-out.roundToInt(), -out.roundToInt()), dstSize = IntSize((w + 2 * out).roundToInt(), (high + 2 * out).roundToInt()), alpha = seen, colorFilter = airy(R.drawable.page))
                     lay(paper, 1f)
                     if (cover != null && t < .5f && !sheet.tossed) lay(cover, 1 - t * 2)
                 }) {
