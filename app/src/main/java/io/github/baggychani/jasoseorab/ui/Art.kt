@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.CornerRadius
@@ -60,10 +61,10 @@ class Art(private val resources: Resources) {
             R.drawable.wall, R.drawable.wall_night, R.drawable.floor, R.drawable.floor_night, R.drawable.cab, R.drawable.inside, R.drawable.head,
             R.drawable.front_a, R.drawable.front_b, R.drawable.front_c, R.drawable.label, R.drawable.strip, R.drawable.strip_yellow, R.drawable.memo, R.drawable.bin, R.drawable.bin_empty,
             R.drawable.sheet_cream, R.drawable.sheet_blue, R.drawable.page, R.drawable.card, R.drawable.ball, R.drawable.search,
-            R.drawable.note_cream, R.drawable.note_yellow, R.drawable.tag_yellow, R.drawable.tag_orange, R.drawable.tag_blue,
+            R.drawable.note_cream, R.drawable.note_yellow, R.drawable.tag_yellow, R.drawable.tag_orange, R.drawable.tag_blue, R.drawable.tag_red,
             R.drawable.btn_blue, R.drawable.btn_cream, R.drawable.btn_yellow, R.drawable.kind_cert, R.drawable.kind_lang, R.drawable.kind_award,
             R.drawable.kind_edu, R.drawable.kind_activity, R.drawable.kind_school,
-            R.drawable.strip_search, R.drawable.card_blue, R.drawable.backup, R.drawable.pc_on, R.drawable.pc_off, R.drawable.pc_busy, R.drawable.pc_warn, R.drawable.pc_turn,
+            R.drawable.strip_search, R.drawable.card_blue, R.drawable.backup, R.drawable.pc_on, R.drawable.pc_off, R.drawable.pc_busy, R.drawable.pc_warn, R.drawable.pc_turn, R.drawable.mate_pc, R.drawable.mate_phone, R.drawable.mate_cloud,
         )
     }
 }
@@ -81,6 +82,14 @@ fun Modifier.art(@DrawableRes id: Int, extendBottom: Boolean = false): Modifier 
         else paint(BitmapPainter(image), sizeToIntrinsics = false, contentScale = ContentScale.FillBounds, colorFilter = paperFilter(id))
 }
 
+/** 내용만큼만 펼치는 종이. [art]는 주어진 높이를 모두 채우므로 크기를 건드리지 않고 뒤에만 그린다. */
+@Composable
+internal fun Modifier.wrapArt(@DrawableRes id: Int): Modifier {
+    val image = LocalArt.current[id]
+    val tint = paperFilter(id)
+    return drawBehind { drawImage(image, dstSize = size.toIntSize(), colorFilter = tint) }
+}
+
 /** 밤에는 종이를 어둡게 하고 서랍 앞판과 이름표는 색연필 무늬를 남겨 밝기만 낮춘다. */
 @Composable
 internal fun paperFilter(id: Int): ColorFilter? {
@@ -95,7 +104,7 @@ internal fun paperFilter(id: Int): ColorFilter? {
 
 /** 노란 종이와 크림색 종이를 조금 밝게 깐다. 파란 종이와 어두운 테두리는 그대로다. */
 internal fun airy(id: Int) = when (id) {
-    R.drawable.cab, R.drawable.head, R.drawable.card_blue, R.drawable.sheet_blue, R.drawable.btn_blue, R.drawable.tag_blue -> null
+    R.drawable.cab, R.drawable.head, R.drawable.card_blue, R.drawable.sheet_blue, R.drawable.btn_blue, R.drawable.tag_blue, R.drawable.tag_red -> null
     R.drawable.front_a, R.drawable.front_b, R.drawable.front_c, R.drawable.strip_yellow, R.drawable.note_yellow, R.drawable.tag_yellow, R.drawable.tag_orange -> Sunny
     else -> Milky
 }
@@ -110,13 +119,14 @@ private fun brighter(r: Float, g: Float, b: Float) = ColorFilter.colorMatrix(Col
 /** 종이의 안쪽 질감만 옅게 쓴다. 글씨가 올라가는 면의 외곽선은 늘려 그려도 같은 두께다. */
 @Composable
 private fun Modifier.neat(id: Int, texture: ImageBitmap, extendBottom: Boolean): Modifier {
-    val tag = id == R.drawable.tag_yellow || id == R.drawable.tag_orange || id == R.drawable.tag_blue
+    val tag = id == R.drawable.tag_yellow || id == R.drawable.tag_orange || id == R.drawable.tag_blue || id == R.drawable.tag_red
     val night = LocalNight.current
     val filter = if (night) paperFilter(id) else null
     val color = when (id) {
         R.drawable.tag_blue, R.drawable.btn_blue -> Crayon.FixedBlue
         R.drawable.tag_yellow, R.drawable.strip_yellow, R.drawable.btn_yellow -> Color(0xFFFFD56E)
         R.drawable.tag_orange -> Color(0xFFFFA95B)
+        R.drawable.tag_red -> Color(0xFFCB3D31)
         else -> if (night) Crayon.NightPaper else Crayon.Cream
     }
     return drawWithCache {

@@ -249,7 +249,7 @@ class Desk(
         if (waiting.isNotEmpty() || receiving) { toast = Toast("남은 글을 저장한 뒤 다시 골라 주세요"); return }
         val done = runCatching { withContext(NonCancellable + disk) { store.choose(ask, phone) } }.getOrDefault(false)
         runCatching { reload() }
-        toast = Toast(if (done) "고른 글로 맞췄어요" else "그사이에 글이 바뀌었어요. 다시 봐 주세요")
+        toast = Toast(if (done) "고른 글을 저장했어요" else "그사이에 글이 바뀌었어요. 다시 봐 주세요")
     }
 
     /** 쓰던 글을 모두 저장하고 PC의 글을 넣는다. 고치는 종이가 펼쳐져 있으면 넣지 않고 null을 돌려준다. */

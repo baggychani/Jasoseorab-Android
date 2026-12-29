@@ -107,3 +107,5 @@ Android Studio로 설치한 앱은 ‘자소서랍 개발판’이고 아이콘 
 ## 글꼴
 
 홈과 서랍, 보관함의 제목과 버튼에는 히조이체를, 본문과 지원서 안의 모든 글씨에는 Pretendard를 쓴다. 히조이체는 줄표(-, –)와 가운뎃점(·)이 숫자와 한글의 가운데 높이에 오도록 고쳐 쓴다. 두 글꼴 모두 SIL Open Font License 1.1을 따르고, 전문은 `app/src/main/assets/licenses`에 있다.
+
+연동 화면의 구글과 구글 드라이브 로고는 구글이 나누어 주는 그림을 크기만 바꾸어 쓴다. Google과 Google Drive는 Google LLC의 상표다.

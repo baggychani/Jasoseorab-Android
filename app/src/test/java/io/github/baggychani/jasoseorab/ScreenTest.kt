@@ -397,10 +397,12 @@ class ScreenTest {
         repeat(2) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
         login.expired = true; rule.runOnUiThread { app.link.sync() }; idle()
         shot("18-확인 필요한 서랍장"); picture("PC 연동, 확인 필요"); shot("18-다시 허용하기")
-        login.expired = false; tap("다시 허용하기"); idle()
-        rule.onNodeWithText("지금 맞추기").assertExists()
+        login.expired = false; tap("구글에서 다시 허용"); idle()
+        rule.onNodeWithContentDescription("지금 동기화").assertExists()
+        rule.onNodeWithText("마지막 동기화: 방금 전").assertExists()
         assertEquals("핸드폰에서 고친 답변입니다.", saved().projects.single().questions[0].content)
-        tap("연결 끊기"); tap("한 번 더 누르면 연결을 끊어요"); idle()
+        tap("연동 해제"); tap("취소"); rule.onNodeWithText("PC와 연동되어 있어요").assertExists()
+        tap("연동 해제"); tap("해제"); idle()
         rule.onNodeWithText("구글 계정으로 연동").assertExists()
         assertEquals(1, saved().projects.size)
     }

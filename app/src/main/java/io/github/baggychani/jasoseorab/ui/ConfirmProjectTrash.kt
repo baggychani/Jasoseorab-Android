@@ -26,6 +26,11 @@ internal fun ConfirmQuestionDelete(name: String, dismiss: () -> Unit, confirm: (
 }
 
 @Composable
+internal fun ConfirmUnlink(account: String, unsent: Int, dismiss: () -> Unit, confirm: () -> Unit) {
+    ConfirmRemoval("PC와 연동을 해제할까요?", account, if (unsent > 0) "글은 그대로 남아요. 아직 올리지 못한 글 ${unsent}개는 핸드폰에만 있어요." else "글은 핸드폰과 PC에 그대로 남아요.", "해제", dismiss, confirm)
+}
+
+@Composable
 private fun ConfirmRemoval(
     title: String, name: String, detail: String, action: String, dismiss: () -> Unit, confirm: () -> Unit,
 ) {
@@ -33,7 +38,7 @@ private fun ConfirmRemoval(
         Column(Modifier.width(340.dp).art(R.drawable.card).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(start = 22.dp, top = 20.dp, end = 22.dp, bottom = 10.dp)) {
                 Txt(title, plain(19.0, 1.4, 600), Modifier.semantics { heading() })
-                Txt(name, plain(16.0, 1.4), Modifier.padding(top = 12.dp), lines = 3)
+                if (name.isNotEmpty()) Txt(name, plain(16.0, 1.4), Modifier.padding(top = 12.dp), lines = 3)
                 Txt(detail, plain(14.0, 1.4), Modifier.padding(top = 6.dp), color = Crayon.Soft)
             }
             Acts {
