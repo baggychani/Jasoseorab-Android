@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
@@ -81,19 +83,22 @@ sealed interface Page {
     data object Drive : Page
     data object Update : Page
     data object News : Page
+    data object Appearance : Page
     /** PC와 핸드폰에서 다르게 고친 글 고르기 */
     data class Choose(val key: String) : Page
     /** 소재나 스펙에 넣어 둔 사진이나 파일 보기 */
     data class Look(val owner: String, val name: String) : Page
 
     /** 글을 쓰고 고치는 종이. 화면을 가득 채우고, 펼쳐 둔 동안에는 그 밑의 글이 바뀌지 않는다. */
-    val edits get() = when (this) { is App, is AppMenu, Archive, Trash, Find, Tools, Drive, PickKind, Update, News, is Choose, is Look -> false; else -> true }
+    val edits get() = when (this) { is App, is AppMenu, Archive, Trash, Find, Tools, Drive, PickKind, Update, News, Appearance, is Choose, is Look -> false; else -> true }
 
     /** 선과 글꼴을 반듯하게 쓰는 종이. 지원서를 읽고 쓰는 동안에는 글만 보이게 한다. */
     val neat get() = when (this) { is App, is Answer, is Past, is EditQuestion, is AddQuestions, is EditApp, NewApp -> true; else -> false }
 
     /** 앱이 뒤에서 꺼졌다 다시 열려도 쓰던 자리로 돌아오게 적어 두는 글. 잠깐 여는 종이는 적지 않는다. */
     fun note(): String? = when (this) {
+        NewApp -> "new-app"
+        is AddQuestions -> "add-questions/$pid"
         is App -> "app/$id"
         is Answer -> "answer/$pid/$qid"
         is Past -> "past/$pid/$qid"
@@ -104,8 +109,10 @@ sealed interface Page {
 
     companion object {
         fun read(note: String): Page? = note.split('/').let {
+            if (note == "new-app") return NewApp
             if (it.size < 2 || it.any(String::isBlank)) return null
             when (it[0]) {
+                "add-questions" -> AddQuestions(it[1])
                 "app" -> App(it[1])
                 "answer" -> it.getOrNull(2)?.let { q -> Answer(it[1], q) }
                 "past" -> it.getOrNull(2)?.let { q -> Past(it[1], q) }
@@ -120,6 +127,12 @@ sealed interface Page {
 /** 화면 위로 뽑아 놓은 종이 한 장. t가 0이면 뽑힌 자리에 있고 1이면 다 펼쳐진 것이다. */
 @Stable
 class Sheet(val page: Page, val origin: Rect?, shown: Boolean, val neat: Boolean = page.neat) {
+    // 작성 중인 양식과 내보내기 창은 화면 재생성 뒤에도 같은 Compose 상태를 찾는다.
+    // 자동 저장되는 편집기는 기존대로 저장소에서 다시 읽는다.
+    val stateKey: Any = when (page) {
+        Page.NewApp, is Page.AddQuestions, is Page.App -> page
+        else -> this
+    }
     val t = Animatable(if (shown) 1f else 0f)
     var pull by mutableFloatStateOf(0f)
     var leaving by mutableStateOf(false)
@@ -246,21 +259,24 @@ private fun GraphicsLayerScope.pose(s: Sheet, h: Float) {
 @Composable
 fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable ColumnScope.(Sheet) -> Unit) {
     pages.focus = LocalFocusManager.current
-    for ((i, sheet) in pages.stack.withIndex()) key(sheet) { CompositionLocalProvider(LocalNeat provides sheet.neat) {
+    for ((i, sheet) in pages.stack.withIndex()) key(sheet.stateKey) { CompositionLocalProvider(LocalNeat provides sheet.neat) {
         val above = pages.stack.drop(i + 1)
         val covered = above.any { !it.leaving }
-        val margins = Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))
+        val bars = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime)
+        val overview = sheet.page is Page.App
+        val margins = Modifier.windowInsetsPadding(if (overview) bars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) else bars)
         val inside: @Composable ColumnScope.() -> Unit = { CompositionLocalProvider(LocalSheet provides sheet) { content(sheet) } }
         Box(Modifier.matchParentSize().graphicsLayer { behind(above, w, h) }.then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)) {
             if (sheet.page.edits) {
                 val paper = LocalArt.current[R.drawable.page]
+                val tint = paperFilter(R.drawable.page)
                 val cover = sheet.page.cover?.let { LocalArt.current[it] }
                 Box(Modifier.fillMaxSize().graphicsLayer { approach(sheet, w, h) }.semantics { paneTitle = sheet.page.title }.pointerInput(Unit) { }.drawBehind {
                     // 다가갈수록 종이의 테두리는 화면 밖으로 밀려난다.
                     val t = if (sheet.tossed) sheet.t.value else sheet.near(h)
                     val out = lerp(0f, maxOf(14.dp.toPx(), w * .036f), t)
                     val high = if (sheet.tossed) h else tall(sheet, w, h, t)
-                    fun lay(art: ImageBitmap, seen: Float) = drawImage(art, dstOffset = IntOffset(-out.roundToInt(), -out.roundToInt()), dstSize = IntSize((w + 2 * out).roundToInt(), (high + 2 * out).roundToInt()), alpha = seen, colorFilter = airy(R.drawable.page))
+                    fun lay(art: ImageBitmap, seen: Float) = drawImage(art, dstOffset = IntOffset(-out.roundToInt(), -out.roundToInt()), dstSize = IntSize((w + 2 * out).roundToInt(), (high + 2 * out).roundToInt()), alpha = seen, colorFilter = tint)
                     lay(paper, 1f)
                     if (cover != null && t < .5f && !sheet.tossed) lay(cover, 1 - t * 2)
                 }) {
@@ -269,15 +285,19 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
             } else Box(margins.fillMaxSize()) {
                 val small = sheet.page.small
                 Column(
-                    (if (small) Modifier.align(BiasAlignment(0f, -.2f)).padding(vertical = 10.dp).width(352.dp).heightIn(max = 460.dp)
+                    (if (sheet.page == Page.Appearance) Modifier.align(Alignment.Center).padding(vertical = 10.dp).width(346.dp).heightIn(max = 360.dp)
+                    else if (small) Modifier.align(BiasAlignment(0f, -.2f)).padding(vertical = 10.dp).width(352.dp).heightIn(max = 460.dp)
+                    else if (overview) Modifier.align(Alignment.TopCenter).padding(top = 6.dp).width(390.dp)
                     else Modifier.align(Alignment.TopCenter).padding(vertical = 6.dp).width(390.dp))
                         .fillMaxHeight()
                         .onPlaced { sheet.place = it.boundsInRoot() }
                         .graphicsLayer { pose(sheet, h) }
                         .semantics { paneTitle = sheet.page.title }
-                        .art(if (small) R.drawable.sheet_cream else R.drawable.page)
+                        .art(if (small) R.drawable.sheet_cream else R.drawable.page, extendBottom = overview)
                         // 종이의 빈 곳을 눌러도 밑의 종이가 눌리지 않게 한다.
-                        .pointerInput(Unit) { },
+                        .pointerInput(Unit) { }
+                        // 지원서 종이는 화면 끝까지, 글은 하단 탐색 영역 위까지만.
+                        .then(if (overview) Modifier.windowInsetsPadding(bars.only(WindowInsetsSides.Bottom)).padding(bottom = 6.dp) else Modifier),
                     content = inside,
                 )
             }
@@ -285,7 +305,7 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
     } }
 }
 
-private val Page.small get() = this is Page.PickKind || this is Page.Update || this is Page.News || this is Page.AppMenu
+private val Page.small get() = this is Page.PickKind || this is Page.Update || this is Page.News || this is Page.AppMenu || this is Page.Appearance
 /** 다가가기 전에 보이던 종이 */
 private val Page.cover get() = when (this) {
     is Page.Note -> if (fresh) R.drawable.strip_yellow else noteCard(id)
@@ -295,6 +315,7 @@ private val Page.cover get() = when (this) {
     else -> null
 }
 private val Page.title get() = when (this) {
+    Page.Appearance -> "화면 모드와 버전"
     Page.Archive -> "보관함"
     is Page.AppMenu -> "지원서 메뉴"
     is Page.App -> "지원서"; is Page.Answer -> "답변 쓰기"; is Page.Past -> "지난 글"; is Page.EditQuestion -> "문항 고치기"; is Page.AddQuestions -> "문항 추가"

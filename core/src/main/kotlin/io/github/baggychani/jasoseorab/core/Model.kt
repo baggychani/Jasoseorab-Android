@@ -1,5 +1,6 @@
 package io.github.baggychani.jasoseorab.core
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import java.security.SecureRandom
@@ -21,6 +22,14 @@ enum class ProjectStatus(val key: String, val label: String) {
     Writing("writing", "작성 중"), Submitted("submitted", "제출 완료"), Passed("passed", "서류 합격"), Failed("failed", "불합격"), Hold("hold", "보류");
 
     val isSubmitted get() = this == Submitted || this == Passed || this == Failed
+}
+
+/** 분량을 고칠 때 PC에서 더한 칸과 사용자가 바꾸지 않은 단위는 그대로 남긴다. */
+private fun Limit.editedJson(raw: JsonObject?, previous: Limit? = null): JsonObject {
+    if (raw == null) return toJson()
+    val keepUnit = unit == (previous ?: Limit.from(raw)).unit && raw.text("unit").isNotEmpty()
+    val changes = if (keepUnit) toJson() - "unit" else toJson()
+    return JsonObject(raw + changes)
 }
 
 /** 지원서의 문항 하나 */
@@ -45,9 +54,11 @@ value class Question(val json: JsonObject) {
         ))
     }
 
-    fun edit(title: String = this.title, prompt: String = this.prompt, limit: Limit? = null, memo: String = this.memo) = Question(
+    fun edit(title: String = this.title, prompt: String = this.prompt, limit: Limit? = null, memo: String = this.memo,
+             previousLimit: Limit? = null) = Question(
         json.with("title" to title, "prompt" to prompt, "memo" to memo,
-            "memoRich" to if (memo == this.memo) json["memoRich"] else JsonNull, "limit" to (limit?.toJson() ?: limitJson)))
+            "memoRich" to if (memo == this.memo) json["memoRich"] else JsonNull,
+            "limit" to (limit?.editedJson(limitJson, previousLimit) ?: json["limit"])))
 
     companion object {
         fun new(title: String, limit: Limit, prompt: String = "") = Question(obj(
@@ -86,10 +97,24 @@ value class Project(val json: JsonObject) {
     fun question(id: String) = questions.find { it.id == id }
     fun withQuestions(list: List<Question>) = Project(json.with("questions" to list.map { it.json }))
     fun replace(q: Question) = withQuestions(questions.map { if (it.id == q.id) q else it })
-    fun edit(name: String = this.title, role: String = this.role, deadline: String = this.deadline, status: ProjectStatus = this.status, limit: Limit = defaultLimit, url: String = this.url) =
+    fun edit(name: String = this.title, role: String = this.role, deadline: String = this.deadline, status: ProjectStatus = this.status, limit: Limit = defaultLimit, url: String = this.url): Project {
         // PC판에만 있는 상태나 기준은 핸드폰에서 다른 칸을 고쳐도 바꾸지 않는다.
-        Project(json.with("name" to name, "role" to role, "deadline" to deadline, "status" to (if (status == this.status) json["status"] else null).let { it ?: status.key },
-            "defaultLimit" to (if (limit == defaultLimit) json["defaultLimit"] else null).let { it ?: limit.toJson() }, "url" to url))
+        val updated = json.with("name" to name, "role" to role, "deadline" to deadline, "url" to url,
+            "status" to if (status == this.status) json["status"] ?: status.key else status.key)
+        val base = defaultLimit
+        if (limit == base) return Project(updated)
+        val changed = updated.with("defaultLimit" to limit.editedJson(json["defaultLimit"] as? JsonObject, base))
+        // 새 기준은 앞으로 추가할 문항에만 쓴다. 예전 기본값을 물려받은 문항은 그 기준을 직접 적어 둔다.
+        val original = json["questions"] as? JsonArray ?: return Project(changed)
+        val existing = original.map { q ->
+            if (q !is JsonObject) return@map q
+            val raw = q["limit"] as? JsonObject
+            val previous = Limit.from(raw, base)
+            if (previous == Limit.from(raw, limit)) q
+            else q.with("limit" to previous.editedJson(raw, previous))
+        }
+        return Project(if (existing == original) changed else changed.with("questions" to existing))
+    }
 
     companion object {
         fun new(name: String, role: String, deadline: String, limit: Limit, questions: List<Question>) = Project(obj(
@@ -228,18 +253,38 @@ fun textOf(parts: List<Part>) = parts.filterNot { it is Part.Words && it.spare &
 /** 마감을 알려 줄 때 하나 */
 data class Reminder(val projectId: String, val name: String, val deadline: String, val daysLeft: Int, val at: LocalDateTime) { val key get() = "$projectId|$deadline|$daysLeft" }
 
-/** 쓰는 중인 지원서만 마감 3일 전, 하루 전, 당일 아침 9시에 알린다. 당일 정오 전에 마감이면 7시에 알린다. */
-fun remindersOf(projects: List<Project>): List<Reminder> = projects.filter { !it.isArchived && it.status == ProjectStatus.Writing }.flatMap { p ->
-    val day = Deadline.date(p.deadline) ?: return@flatMap emptyList()
-    val end = runCatching { LocalDateTime.parse(p.deadline) }.getOrNull()
-    listOf(3, 1, 0).mapNotNull { left ->
-        val at = day.minusDays(left.toLong()).atTime(if (left == 0 && end != null && end.hour < 12) 7 else 9, 0)
-        Reminder(p.id, p.name, p.deadline, left, at).takeIf { end == null || at < end }
-    }
+val Project.tracksDeadline get() = !isArchived && status == ProjectStatus.Writing
+
+fun remindersOf(projects: List<Project>): List<Reminder> = projects.filter { it.tracksDeadline }.flatMap { p ->
+    Deadline.schedule(p.deadline).map { (left, at) -> Reminder(p.id, p.name, p.deadline, left, at) }
 }
 
 /** 마감은 빈 글, 2026-12-31, 2026-12-31T18:00 셋 중 하나다. */
 object Deadline {
+    /** 시간이 따로 없으면 그날 끝까지 쓸 수 있다. */
+    private fun end(value: String): LocalDateTime? = if ('T' in value) {
+        runCatching { LocalDateTime.parse(value) }.getOrNull()
+    } else date(value)?.atTime(java.time.LocalTime.MAX)
+
+    fun isUpcoming(value: String, now: LocalDateTime) = end(value)?.isAfter(now) == true
+
+    fun next(projects: List<Project>, now: LocalDateTime): Project? = projects.asSequence()
+        .filter { it.tracksDeadline }
+        .mapNotNull { project -> end(project.deadline)?.takeIf { it > now }?.let { it to project } }
+        .minByOrNull { it.first }?.second
+
+    /** 예약과 화면에 같은 시각을 쓴다. 당일 정오 전 마감은 오전 7시, 그 외는 9시. */
+    internal fun schedule(value: String): List<Pair<Int, LocalDateTime>> {
+        val end = end(value) ?: return emptyList()
+        return listOf(3, 1, 0).mapNotNull { left ->
+            val at = end.toLocalDate().minusDays(left.toLong()).atTime(if (left == 0 && end.hour < 12) 7 else 9, 0)
+            if (at < end) left to at else null
+        }
+    }
+
+    fun upcomingReminderDays(value: String, now: LocalDateTime): List<Int> =
+        schedule(value).filter { it.second > now }.map { it.first }
+
     fun date(value: String): LocalDate? = runCatching { LocalDate.parse(value.take(10)) }.getOrNull()
     fun time(value: String): String = if ('T' in value) value.substringAfter('T') else ""
     fun isValid(value: String) = value.isEmpty() || runCatching {

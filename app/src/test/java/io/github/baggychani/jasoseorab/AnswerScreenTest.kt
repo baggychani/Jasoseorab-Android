@@ -2,17 +2,23 @@ package io.github.baggychani.jasoseorab
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -40,6 +46,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -60,7 +67,7 @@ class AnswerScreenTest {
         rule.waitForIdle()
     }
     private fun menu(text: String) { tap("답변 메뉴"); tap(text) }
-    private fun openTabs() = tap("열린 문항")
+    private fun changeQuestion() = tap("문항 바꾸기")
 
     private fun button(label: String) = rule.onNode(hasContentDescription(label) and hasClickAction())
     private fun field(label: String) = rule.onNode(hasContentDescription(label) and hasSetTextAction())
@@ -99,7 +106,8 @@ class AnswerScreenTest {
         rule.waitForIdle()
         tap("지원서")
         tap("구름출판사")
-        tap(first.title)
+        rule.onNode(hasText(first.title) and hasClickAction()).performTouchInput { doubleClick() }
+        rule.waitForIdle()
         field("답변").assertExists()
     }
 
@@ -123,7 +131,10 @@ class AnswerScreenTest {
         button("구름출판사 2번 열기").performClick()
         edit("답변", "어릴 때 읽은 책을 다시 만났습니다.")
         shot("3-다른 문항")
-        openTabs()
+        changeQuestion()
+        tap("이 지원서의 문항")
+        button("2번 문항으로").assertIsSelected()
+        tap("문항 목록으로 돌아가기")
         button("구름출판사 2번 탭 닫기").performClick()
         rule.waitForIdle()
         assertEquals(before.pair, session().layout.visible)
@@ -139,20 +150,28 @@ class AnswerScreenTest {
         assertEquals("서점에서 한 달에 한 권을 소개했습니다.", result.getValue(two.id).questions[0].content)
         assertTrue(result.getValue(two.id).isArchived)
         menu("한 칸으로 쓰기")
+        // 홈 바로가기는 보관하지 않은 지원서에서 이어 쓴다.
+        changeQuestion()
+        tap("구름출판사 1번 탭")
         tap("닫기")
         assertFalse(session().writing)
         tap("닫기")
+        rule.onNode(hasText("새 지원서 쓰기") and hasClickAction()).assertExists()
+        rule.onNode(hasText("이어서 쓰기")).assertDoesNotExist()
+        tap("서랍 닫기")
         tap("이어서 쓰기")
         assertTrue(session().writing)
-        field("답변").assertExists()
+        assertEquals(Page.Answer(one.id, first.id), session().layout.active)
+        assertEquals("다섯 명이 시집을 엮었습니다.", field("답변").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
-    @Test fun `열린 문항에서 다른 탭을 고르면 쓰던 칸만 바뀌고 이미 보이는 탭은 자리에서 선택된다`() {
+    @Test fun `아랫칸에서 쓰다가 윗칸의 문항을 바꾸고 아랫칸의 문항을 다시 선택한다`() {
         val cloudFirst = Page.Answer(one.id, first.id)
         val cloudSecond = Page.Answer(one.id, second.id)
         val pencil = Page.Answer(two.id, first.id)
-        openTabs()
-        tap("이 지원서의 문항")
+        changeQuestion()
+        button("1번 문항으로").assertIsSelected()
+        shot("16-같은 지원서 문항 목록")
         tap("2번 문항으로")
         edit("답변", "책 한 권을 함께 만드는 일이 좋아서입니다.")
         menu("나란히 쓰기")
@@ -160,19 +179,24 @@ class AnswerScreenTest {
         edit("아랫칸 답변", "책방을 찾는 이들과 독서 모임을 꾸렸습니다.")
         button("윗칸 문항").assertIsNotSelected()
         button("아랫칸 문항").assertIsSelected()
-        openTabs()
-        shot("9-열린 문항")
-        tap("구름출판사 1번 탭")
-        assertEquals(listOf(cloudSecond, cloudFirst), session().layout.visible)
+        changeQuestion()
+        shot("9-1-바꿀 칸 선택")
+        button("아랫칸 선택").assertExists()
+        tap("윗칸 선택")
+        rule.onNode(hasContentDescription("연필서점 1번 열기")).assertIsNotEnabled()
+        shot("9-2-윗칸에 넣을 문항 선택")
+        tap("구름출판사 1번 열기")
+        assertEquals(listOf(cloudFirst, pencil), session().layout.visible)
         assertEquals(cloudFirst, session().layout.active)
         assertEquals(listOf(cloudFirst, cloudSecond, pencil), session().layout.items)
-        edit("아랫칸 답변", "다섯 명의 시를 모아 책으로 엮었습니다.")
-        openTabs()
-        tap("구름출판사 2번 탭")
-        assertEquals(listOf(cloudSecond, cloudFirst), session().layout.visible)
-        assertEquals(cloudSecond, session().layout.active)
+        edit("윗칸 답변", "다섯 명의 시를 모아 책으로 엮었습니다.")
         button("윗칸 문항").assertIsSelected()
-        button("아랫칸 문항").assertIsNotSelected()
+        tap("윗칸 문항")
+        tap("아랫칸 선택")
+        tap("연필서점 1번 열기")
+        assertEquals(listOf(cloudFirst, pencil), session().layout.visible)
+        assertEquals(pencil, session().layout.active)
+        button("아랫칸 문항").assertIsSelected()
         rule.runOnUiThread { app.desk.saveNow() }
         val result = saved()
         assertEquals(listOf("다섯 명의 시를 모아 책으로 엮었습니다.", "책 한 권을 함께 만드는 일이 좋아서입니다."),
@@ -180,12 +204,33 @@ class AnswerScreenTest {
         assertEquals("책방을 찾는 이들과 독서 모임을 꾸렸습니다.", result.getValue(two.id).questions.single().content)
     }
 
-    @Test fun `목록에서 탭을 끌어 두 칸을 만들고 모든 문항에서 쓰던 칸만 바꾼다`() {
+    @Test fun `칸을 다시 고르고 문항 바꾸기를 취소하면 두 칸과 쓰던 위치를 유지한다`() {
+        menu("나란히 쓰기")
+        tap("구름출판사 2번 열기")
+        edit("윗칸 답변", "시집의 첫 장을 편집했습니다.")
+        field("윗칸 답변").performTextInputSelection(TextRange(4))
+        rule.waitForIdle()
+        val before = session().layout
+        button("윗칸 문항").assertIsSelected()
+        tap("아랫칸 문항")
+        tap("윗칸 선택")
+        rule.onNode(hasContentDescription("구름출판사 2번 열기")).assertIsNotEnabled()
+        tap("칸 다시 선택")
+        tap("아랫칸 선택")
+        rule.onNode(hasContentDescription("구름출판사 1번 열기")).assertIsNotEnabled()
+        assertEquals(before, session().layout)
+        tap("닫기")
+        assertEquals(before, session().layout)
+        button("윗칸 문항").assertIsSelected()
+        assertEquals(TextRange(4), field("윗칸 답변").fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+    }
+
+    @Test fun `목록에서 탭을 끌어 두 칸을 만들고 모든 문항에서 아랫칸을 바꾼 뒤 위아래를 바꾼다`() {
         val cloud = Page.Answer(one.id, first.id)
         val pencil = Page.Answer(two.id, first.id)
         menu("새 탭")
         tap("연필서점 1번 열기")
-        openTabs()
+        changeQuestion()
         button("구름출판사 1번 탭").performTouchInput {
             down(center)
             advanceEventTime(750)
@@ -196,14 +241,76 @@ class AnswerScreenTest {
         rule.waitForIdle()
         assertEquals(listOf(cloud, pencil), session().layout.visible)
         assertEquals(pencil, session().layout.active)
-        openTabs()
-        tap("모든 문항 보기")
+        menu("모든 문항 보기")
+        tap("아랫칸 선택")
         tap("구름출판사 2번 열기")
         assertEquals(listOf(cloud, Page.Answer(one.id, second.id)), session().layout.visible)
         button("아랫칸 문항").assertIsSelected()
-        tap("답변 메뉴")
-        tap("두 문항 자리 바꾸기")
+        changeQuestion()
+        shot("18-위아래 교체")
+        tap("위아래 바꾸기")
+        assertEquals(listOf(Page.Answer(one.id, second.id), cloud), session().layout.visible)
         button("윗칸 문항").assertIsSelected()
+    }
+
+    @Test fun `긴 질문은 두 줄만 보이고 누르면 마지막 문장까지 읽을 수 있다`() {
+        val prompt = "여러 사람이 함께 만든 책이나 잡지에서 맡았던 역할과 그 일을 선택한 이유를 설명해 주세요. " +
+            "원고를 정리하는 과정에서 다른 사람과 의견이 엇갈렸던 상황을 한 가지 들고, 어떻게 의견을 조율했는지 적어 주세요."
+        rule.runOnUiThread { app.desk.put(one.id, first.edit(prompt = prompt)) }
+        rule.waitForIdle()
+        fun questionLayout(): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            rule.onNode(hasText(prompt)).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single { it.layoutInput.text.text == prompt }
+        }
+        val preview = questionLayout()
+        assertEquals(2, preview.lineCount)
+        assertTrue(preview.isLineEllipsized(1))
+        shot("14-긴 질문")
+        tap(prompt)
+        val full = questionLayout()
+        assertTrue(full.lineCount > 2)
+        assertEquals(prompt.length, full.getLineEnd(full.lineCount - 1, visibleEnd = true))
+        shot("15-질문 전체")
+        tap("질문 접기")
+        assertTrue(questionLayout().isLineEllipsized(1))
+        field("답변").assertExists()
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f)
+    fun `제목만 긴 문항과 제목이 질문과 같은 문항은 번호 아래에 한 번만 쓴다`() {
+        val title = "독서 모임에서 의견이 달랐던 경험이 있다면 본인이 어떤 역할을 맡아 어떻게 해결했는지 말해 주세요."
+        for (prompt in listOf("", title)) {
+            rule.runOnUiThread { app.desk.put(one.id, first.edit(title = title, prompt = prompt)) }
+            rule.waitForIdle()
+            val question = rule.onNode(hasText(title)).fetchSemanticsNode().boundsInRoot
+            val number = rule.onNode(hasText("1번")).fetchSemanticsNode().boundsInRoot
+            assertTrue(question.top >= number.bottom)
+            assertTrue(field("답변").fetchSemanticsNode().boundsInRoot.top > question.top)
+            tap(title)
+            rule.onNode(hasText(title)).assertExists()
+            tap("질문 접기")
+        }
+        shot("17-긴 제목 한 번만")
+    }
+
+    @Test fun `맞은편의 제목만 있는 질문을 읽어도 쓰던 칸과 커서는 그대로다`() {
+        menu("나란히 쓰기")
+        tap("구름출판사 2번 열기")
+        val answer = "시집의 교정과 표지 작업을 맡았습니다."
+        edit("윗칸 답변", answer)
+        field("윗칸 답변").performTextInputSelection(TextRange(3))
+        rule.waitForIdle()
+        button("윗칸 문항").assertIsSelected()
+        tap(second.title)
+        rule.onNode(hasText("구름출판사 2번")).assertExists()
+        rule.onNode(hasText(second.title)).assertExists()
+        tap("질문 접기")
+        button("윗칸 문항").assertIsSelected()
+        val writing = field("윗칸 답변").fetchSemanticsNode().config
+        assertEquals(answer, writing[SemanticsProperties.EditableText].text)
+        assertEquals(TextRange(3), writing[SemanticsProperties.TextSelectionRange])
+        assertEquals(second.content, field("아랫칸 답변").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
     @Test fun `긴 질문과 초과 분량을 확인한 뒤에도 쓰던 답변을 그대로 고친다`() {
@@ -220,6 +327,30 @@ class AnswerScreenTest {
         assertEquals(answer, saved().getValue(one.id).questions.first().content)
     }
 
+    @Test fun `문항 삭제를 취소하거나 뒤로 가면 쓰던 글과 탭이 그대로 남는다`() {
+        val answer = "짧은 시를 모아 한 권으로 엮었습니다."
+        edit("답변", answer)
+        menu("문항 고치기")
+        rule.runOnUiThread { app.desk.saveNow() }
+        val before = saved()
+        assertEquals(answer, before.getValue(one.id).questions.first().content)
+        val layout = session().layout
+        for (back in listOf(false, true)) {
+            tap("이 문항 삭제")
+            rule.onNode(isDialog()).assertExists()
+            rule.onNode(hasText("이 문항을 삭제할까요?")).assertExists()
+            if (back) {
+                rule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+                rule.waitForIdle()
+            } else tap("취소")
+            rule.onNode(isDialog()).assertDoesNotExist()
+            field("공고에 적힌 질문").assertExists()
+            assertEquals(layout, session().layout)
+            rule.runOnUiThread { app.desk.saveNow() }
+            assertEquals(before, saved())
+        }
+    }
+
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f)
     fun `같은 지원서의 두 칸에서 쓴 뒤 하나를 삭제해도 남은 탭이 다른 답변을 덮지 않는다`() {
         menu("나란히 쓰기")
@@ -229,10 +360,19 @@ class AnswerScreenTest {
         shot("5-좁은 화면")
         menu("문항 고치기")
         tap("이 문항 삭제")
+        rule.onNode(isDialog()).assertExists()
+        assertEquals(2, app.desk.project(one.id)!!.questions.size)
+        tap("삭제")
         field("답변").assertExists()
         assertEquals(listOf(Page.Answer(one.id, first.id)), session().layout.items)
         rule.runOnUiThread { app.desk.saveNow() }
         assertEquals("둘이서 편집했습니다.", saved().getValue(one.id).questions.single().content)
+        rule.onNode(hasText("되돌리기") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { app.desk.saveNow() }
+        val restored = saved().getValue(one.id).questions
+        assertEquals(listOf(first.id, second.id), restored.map { it.id })
+        assertEquals(listOf("둘이서 편집했습니다.", "처음 책을 만났습니다."), restored.map { it.content })
     }
 
     @Test fun `고른 글은 맞은편 커서에 복사하고 원래 글과 양쪽의 되돌리기를 지킨다`() {
@@ -290,7 +430,13 @@ class AnswerScreenTest {
         edit("왼쪽 답변", "첫 책을 만들었습니다.")
         edit("오른쪽 답변", "두 번째 책을 찾았습니다.")
         shot("6-가로로 쓰기")
-        button("두 문항 자리 바꾸기").performClick()
+        changeQuestion()
+        button("왼쪽 선택").assertExists()
+        button("오른쪽 선택").assertExists()
+        shot("6-가로로 바꿀 칸 선택")
+        tap("좌우 바꾸기")
+        assertEquals(listOf(second.id, first.id), session().layout.visible.map { it.qid })
+        button("왼쪽 문항").assertIsSelected()
         edit("오른쪽 답변", "첫 책을 다시 만들었습니다.")
         rule.runOnUiThread { app.desk.saveNow() }
         assertEquals(listOf("첫 책을 다시 만들었습니다.", "두 번째 책을 찾았습니다."),
@@ -340,7 +486,7 @@ class AnswerScreenTest {
 
         // 실제 자판 대신 자판이 열린 뒤 편집기에 남는 높이로 확인한다.
         resize("w390dp-h270dp-xhdpi")
-        button("열린 문항").assertDoesNotExist()
+        button("문항 바꾸기").assertDoesNotExist()
         field("윗칸 답변").assertExists()
         field("아랫칸 답변").assertExists()
         button("아랫칸 문항").assertIsSelected()

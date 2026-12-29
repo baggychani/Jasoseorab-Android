@@ -16,6 +16,7 @@ import androidx.core.content.edit
 import io.github.baggychani.jasoseorab.core.Deadline
 import io.github.baggychani.jasoseorab.core.Reminder
 import io.github.baggychani.jasoseorab.core.remindersOf
+import io.github.baggychani.jasoseorab.ui.shortDeadline
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -44,7 +45,8 @@ class Bell(private val context: Context, private val desk: Desk) {
     fun tick(now: LocalDateTime = LocalDateTime.now()) {
         if (!desk.ready) return
         look()
-        val all = all(); val planned = prefs.getStringSet("planned", null).orEmpty()
+        val all = all().filter { Deadline.isUpcoming(it.deadline, now) }
+        val planned = prefs.getStringSet("planned", null).orEmpty()
         for (note in board.activeNotifications) if (all.none { it.projectId == note.tag }) board.cancel(note.tag, note.id)
         for (r in all) if (r.key in planned && r.at <= now && r.at.toLocalDate() == now.toLocalDate()) show(r)
         val next = all.filter { it.at > now }
@@ -63,7 +65,7 @@ class Bell(private val context: Context, private val desk: Desk) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val whenIs = when (r.daysLeft) { 0 -> "오늘"; 1 -> "내일"; else -> "${r.daysLeft}일 뒤" }
         board.notify(r.projectId, 1, Notification.Builder(context, "due").setSmallIcon(R.drawable.ic_bell).setColor(0xFF2E469E.toInt())
-            .setContentTitle("${r.name}, $whenIs 마감이에요").setContentText("${Deadline.describe(r.deadline)}까지").setContentIntent(open).setAutoCancel(true).build())
+            .setContentTitle("${r.name}, $whenIs 마감이에요").setContentText("${shortDeadline(r.deadline)}까지").setContentIntent(open).setAutoCancel(true).build())
     }
 
     companion object { const val OPEN = "project" }

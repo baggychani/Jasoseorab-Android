@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -92,7 +93,11 @@ private enum class AnswerSide(val label: String) {
     }
 }
 
-private enum class AnswerOverlay { Tabs, Menu, Question }
+private sealed interface AnswerOverlay {
+    data object Tabs : AnswerOverlay
+    data object Menu : AnswerOverlay
+    data class Question(val tab: Page.Answer) : AnswerOverlay
+}
 
 /** 답변 종이 한 장에서 여러 탭을 오간다. 도구는 지금 쓰고 있는 문항에만 적용한다. */
 @Composable
@@ -120,10 +125,9 @@ private fun ColumnScope.AnswerEditor(desk: Desk) {
     fun request(tab: Page.Answer) = requests.getOrPut(tab) { FocusRequester() }
     var picker by rememberSaveable { mutableStateOf<PickAnswer?>(null) }
     var overlay by remember { mutableStateOf<AnswerOverlay?>(null) }
-    fun show(layer: AnswerOverlay, tab: Page.Answer = current) {
+    fun show(layer: AnswerOverlay) {
         tabs.flush()
         focus.clearFocus()
-        if (tab != current) tabs.open(tab)
         overlay = layer
     }
     fun pick(mode: PickAnswer) {
@@ -170,71 +174,103 @@ private fun ColumnScope.AnswerEditor(desk: Desk) {
         val compact = typing || maxHeight < 300.dp
         val drag = remember { TabDrag() }
         // 목록을 열면 자판이 내려가므로 열기 직전에 위쪽 도구가 보였는지 기억한다.
-        var listTools by remember { mutableStateOf(false) }
-        fun openList(tab: Page.Answer) {
+        var listTools by rememberSaveable { mutableStateOf(false) }
+        val openList: () -> Unit = {
             listTools = compact
-            show(AnswerOverlay.Tabs, tab)
+            if (tabs.layout.split) pick(PickAnswer.Select) else show(AnswerOverlay.Tabs)
         }
-        val shared = !compact && layout.split && layout.pair.all { it.pid == p.id }
+        // 공통 지원서명은 위에 한 번만 쓴다. 도구 줄을 접으면 문항 번호 옆으로 옮긴다.
+        val shared = !compact && (!layout.split || layout.pair.all { it.pid == p.id })
         val opened = layout.items.mapNotNull { desk.project(it.pid) }.distinctBy { it.id }
         val company = p.nameTag(opened)
+        // 맞은편 질문을 읽어도 쓰던 칸과 선택 위치는 그대로 둔다.
+        fun readQuestion(tab: Page.Answer) = show(AnswerOverlay.Question(tab))
         fun toggleSplit() {
             overlay = null
-            if (layout.split) { focus.clearFocus(); tabs.join() } else pick(PickAnswer.Beside)
+            if (tabs.layout.split) { focus.clearFocus(); tabs.join() } else pick(PickAnswer.Beside)
         }
 
         Column(Modifier.fillMaxSize().then(if (covered) Modifier.clearAndSetSemantics { } else Modifier)) {
             if (!compact) AnswerBar(
-                tabs, draft, if (shared) company else "열린 문항 ${layout.items.size}",
-                { openList(current) }, { show(AnswerOverlay.Menu) },
+                tabs, draft, if (shared) p.name else "문항 바꾸기", if (shared) company.removePrefix(p.name).trim() else "",
+                openList, { show(AnswerOverlay.Menu) },
             )
             Box(Modifier.weight(1f).fillMaxWidth().place(drag.body)) {
                 if (layout.split) {
-                    SplitAnswers(tabs, wide, compact, shared, opened, drag.divider, ::openList, ::request)
+                    SplitAnswers(tabs, wide, compact, shared, opened, drag.divider, openList, ::readQuestion, ::request)
                 } else key(current) {
-                    AnswerPane(tabs, draft, p, q, company, null, Modifier.fillMaxSize(),
-                        if (compact) 35.dp else 42.dp, width, typing, ::openList, ::request)
+                    AnswerPane(tabs, draft, p, q, if (shared) null else company, null, Modifier.fillMaxSize(),
+                        if (compact) 35.dp else 40.dp, typing, openList, ::readQuestion, ::request)
                 }
                 DropHint(drag, wide)
             }
         }
 
-        when (overlay) {
+        when (val layer = overlay) {
             AnswerOverlay.Tabs -> OpenAnswerList(tabs, drag, wide, draft.takeIf { listTools }, { overlay = null },
                 { pick(PickAnswer.Select) }, ::toggleSplit, { overlay = AnswerOverlay.Menu })
             AnswerOverlay.Menu -> AnswerMenu({ overlay = null }, buildList {
                 add((if (layout.split) "한 칸으로 쓰기" else "나란히 쓰기") to ::toggleSplit)
-                add("모든 문항 보기" to { pick(PickAnswer.Select) })
+                add("모든 문항 보기" to { listTools = compact; pick(PickAnswer.Select) })
                 add("새 탭" to { pick(PickAnswer.New) })
                 add("지난 글" to { tabs.flush(); pages.open(Page.Past(p.id, q.id)) })
                 if (draft.field.text.isNotBlank()) add("답변 복사" to { context.copy(draft.field.text.toString()) })
                 add("문항 고치기" to { tabs.flush(); pages.open(Page.EditQuestion(p.id, q.id)) })
-                add("질문 펼치기" to { overlay = AnswerOverlay.Question })
+                add("질문 펼치기" to { readQuestion(current) })
                 if (layout.split) {
                     add("두 문항 자리 바꾸기" to { tabs.swap() })
                     add("같은 크기로 보기" to { tabs.resize(.5f); tabs.save() })
                 }
                 if (layout.items.size > 1) add("이 탭 닫기" to { tabs.close(current) })
             })
-            AnswerOverlay.Question -> QuestionDetails(p, q, draft) { overlay = null }
-            null -> picker?.let { AnswerPicker(tabs, it) { picker = null } }
+            is AnswerOverlay.Question -> {
+                val tab = layer.tab
+                val project = desk.project(tab.pid)
+                val question = project?.question(tab.qid)
+                val answer = tabs.editor(tab)
+                if (project != null && question != null && answer != null) {
+                    QuestionDetails(project, question, answer) { overlay = null }
+                } else LaunchedEffect(tab) { overlay = null }
+            }
+            null -> picker?.let { mode ->
+                if (mode == PickAnswer.Select && layout.split) {
+                    // 고르는 동안 실제 쓰는 칸은 바꾸지 않는다. 화면을 돌려도 같은 문항을 교체한다.
+                    var target by rememberSaveable { mutableStateOf<String?>(null) }
+                    val replace = layout.pair.firstOrNull { it.note() == target }
+                    if (replace == null) {
+                        ChooseAnswerPane(tabs, wide, draft.takeIf { listTools },
+                            choose = { target = it.note() },
+                            menu = { picker = null; overlay = AnswerOverlay.Menu },
+                            dismiss = { picker = null })
+                    } else {
+                        AnswerPicker(tabs, mode, wide, replace, reselect = { target = null }) { picker = null }
+                    }
+                } else AnswerPicker(tabs, mode, wide) { picker = null }
+            }
         }
     }
 }
 
 @Composable
-private fun AnswerBar(tabs: AnswerTabs, draft: AnswerDraft, title: String, list: () -> Unit, menu: () -> Unit) {
+private fun AnswerBar(tabs: AnswerTabs, draft: AnswerDraft, title: String, suffix: String, list: () -> Unit, menu: () -> Unit) {
+    val line = WritingColors.Ink.copy(alpha = .12f)
+    val arrow = WritingColors.Muted
     Grab(PaddingValues(horizontal = 4.dp)) {
         Row(Modifier.fillMaxWidth().height(44.dp).drawBehind {
-            drawLine(WritingColors.Ink.copy(alpha = .12f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
+            drawLine(line, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx())
         }, verticalAlignment = Alignment.CenterVertically) {
             Back()
-            Row(Modifier.weight(1f).fillMaxHeight().semantics { contentDescription = "열린 문항" }.press { list() },
+            Row(Modifier.weight(1f).fillMaxHeight().semantics {
+                contentDescription = "문항 바꾸기"
+                if (title != "문항 바꾸기") stateDescription = "$title $suffix".trimEnd()
+            }.press { list() },
                 verticalAlignment = Alignment.CenterVertically) {
-                Txt(title, plain(14.0, 1.3, 600), Modifier.weight(1f, false), color = WritingColors.Ink, lines = 1)
+                val style = plain(14.0, 1.3, 600)
+                Txt(title, style, Modifier.weight(1f, false), color = WritingColors.Ink, lines = 1)
+                if (suffix.isNotEmpty()) Txt(suffix, style, Modifier.padding(start = 4.dp), color = WritingColors.Ink, lines = 1)
                 Box(Modifier.padding(start = 6.dp).size(15.dp).drawBehind {
                     val middle = Offset(center.x, size.height * .62f)
-                    for (x in listOf(.24f, .76f)) drawLine(WritingColors.Muted,
+                    for (x in listOf(.24f, .76f)) drawLine(arrow,
                         Offset(size.width * x, size.height * .37f), middle, 1.5.dp.toPx(), StrokeCap.Round)
                 })
             }
@@ -254,97 +290,145 @@ private fun BoxScope.QuestionDetails(p: Project, q: Question, draft: AnswerDraft
     AnswerSheet("${p.name} ${at + 1}번", "질문 접기", dismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(start = 17.dp, end = 17.dp, bottom = 20.dp, top = 6.dp)) {
-            Txt(titleOf(q, at), plain(16.0, 1.4, 600), Modifier.semantics { heading() })
-            if (q.prompt.isNotBlank()) Txt(q.prompt, plain(15.0), Modifier.padding(top = 8.dp))
+            val title = q.title.ifBlank { q.prompt }
+            if (title.isNotBlank()) Prose(title, plain(16.0, 1.4, 600), Modifier.semantics { heading() })
+            if (q.hasSeparatePrompt) Prose(q.prompt, plain(15.0), Modifier.padding(top = 8.dp))
             Txt(limit.describe(), plain(13.5), Modifier.padding(top = 12.dp), color = WritingColors.Muted)
             if (limit.isOver(text)) Txt("${format(limit.measure(text) - limit.max)}${limit.suffix} 넘쳤어요", plain(14.0), color = Crayon.Over)
         }
     }
 }
 
-/** 회사 이름과 문항 번호를 먼저 확보한다. 제목이 들어갈 자리가 없으면 목록에서 읽는다. */
+private val Question.hasSeparatePrompt: Boolean
+    get() = title.isNotBlank() && prompt.isNotBlank() && title.trim() != prompt.trim()
+
+/** 지원서명과 문항 번호를 먼저 확보하고, 자판 위에서도 답변을 쓸 자리를 남긴다. */
 @Composable
 private fun AnswerPane(
     tabs: AnswerTabs, draft: AnswerDraft, p: Project, q: Question, company: String?, side: AnswerSide?,
-    modifier: Modifier, headHeight: Dp, width: Dp, typing: Boolean,
-    openList: (Page.Answer) -> Unit, request: (Page.Answer) -> FocusRequester,
+    modifier: Modifier, headHeight: Dp, typing: Boolean, openList: () -> Unit,
+    readQuestion: (Page.Answer) -> Unit, request: (Page.Answer) -> FocusRequester,
 ) {
     val split = side != null
-    val narrow = width <= 355.dp
-    val pad = if (narrow) 13.dp else 17.dp
     val active = draft.tab == tabs.layout.active
     val color = if (split && active) WritingColors.Accent else WritingColors.Ink
     val background = if (!split) Color.Transparent else paneColor(active)
     val focus = LocalFocusManager.current
-    // 동명 지원서의 연도나 순번은 긴 회사명이 줄어들어도 남긴다.
     val suffix = company?.removePrefix(p.name)?.trim().orEmpty()
     val number = listOf(suffix, "${p.questions.indexOfFirst { it.id == q.id } + 1}번").filter { it.isNotEmpty() }.joinToString(" ")
     val limit = p.limitOf(q)
     val text = draft.field.text.toString()
     val over = limit.isOver(text)
-    Column(modifier.background(background)) {
-        Row(Modifier.fillMaxWidth().height(headHeight).drawBehind {
-            if (split && active) {
-                val h = 15.dp.toPx()
-                drawRoundRect(color, Offset(0f, center.y - h / 2), Size(3.dp.toPx(), h), CornerRadius(1.dp.toPx()))
+    BoxWithConstraints(modifier.background(background)) {
+        val width = maxWidth
+        val narrow = width <= 355.dp
+        val pad = if (narrow) 13.dp else 17.dp
+        val style = plain(if (narrow) 13.0 else 14.0, 1.3, 600)
+        val promptStyle = plain(if (narrow) 13.0 else 13.5, 1.45, 500)
+        val answerStyle = if (split) plain(16.0, 1.6, 435) else plain(17.0, 1.65, 435)
+        val lines = with(LocalDensity.current) {
+            val room = maxHeight - headHeight
+            val row = promptStyle.lineHeight.toDp() + answerStyle.lineHeight.toDp()
+            when {
+                room >= row * 2 + 24.dp -> 2
+                room >= row + 16.dp -> 1
+                else -> 0
             }
-        }.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().semantics {
-                contentDescription = if (side == null) "문항 선택" else "${side.label} 문항"
-                selected = active
-                heading()
-            }.press(label = "열린 문항 보기") { openList(draft.tab) }, contentAlignment = Alignment.CenterStart) {
-                val style = plain(if (narrow) 13.0 else 14.0, 1.3, 600)
-                val measure = rememberTextMeasurer()
-                val name = if (company == null) number else "${p.name} $number"
-                val identity = measure.measure(keepWords(name), style = style, maxLines = 1).size.width
-                val title = q.title.isNotBlank() && constraints.maxWidth - identity >= with(LocalDensity.current) { 74.dp.roundToPx() }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (company != null) Txt(p.name, style, if (title) Modifier else Modifier.weight(1f, false), color = color, lines = 1)
-                    Txt(number, style, Modifier.padding(start = if (company == null) 0.dp else 4.dp), color = color, lines = 1)
-                    if (title) {
-                        Txt("·", style, Modifier.padding(horizontal = 6.dp), color = WritingColors.Muted)
-                        Txt(q.title, plain(if (narrow) 13.0 else 13.5, 1.3, 500), color = WritingColors.Muted, lines = 1)
+        }
+        // 글자 수가 한 자리 늘거나 옆 칸으로 옮겨도 질문이 위아래로 뛰지 않게 한다.
+        val countWidth = if (limit.min > 0) minOf(198.dp, width * .56f) else minOf(142.dp, width * .42f)
+        val measure = rememberTextMeasurer()
+        val identity = if (company == null) number else "${p.name} $number"
+        val identityWidth = measure.measure(keepWords(identity), style = style, maxLines = 1).size.width
+        val titleWidth = with(LocalDensity.current) {
+            ((width - pad * 2 - countWidth - 24.dp).roundToPx() - identityWidth).coerceAtLeast(0)
+        }
+        // 제목만 있는 짧은 문항은 번호 옆에, 긴 질문은 글자 수 아래 종이 너비 전체에 쓴다.
+        val separate = q.hasSeparatePrompt
+        val question = q.prompt.ifBlank { q.title }
+        val preview = lines > 0 && question.isNotBlank() && (separate || titleWidth == 0 ||
+            measure.measure(question, style = promptStyle.forProse(Color.Unspecified), maxLines = 1,
+                constraints = Constraints(maxWidth = titleWidth)).hasVisualOverflow)
+        val title = if (separate) q.title else if (preview) "" else question
+        val gap = when {
+            lines == 0 -> 0.dp
+            !preview -> 6.dp
+            lines == 1 -> 8.dp
+            else -> 14.dp
+        }
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().height(headHeight).drawBehind {
+                if (split && active) {
+                    val h = 15.dp.toPx()
+                    drawRoundRect(color, Offset(0f, center.y - h / 2), Size(3.dp.toPx(), h), CornerRadius(1.dp.toPx()))
+                }
+            }.padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically) {
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    val showTitle = title.isNotBlank() && (company == null || (!separate && lines > 0) ||
+                        constraints.maxWidth - identityWidth >= with(LocalDensity.current) { 74.dp.roundToPx() })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val space = if (showTitle) Modifier else Modifier.weight(1f)
+                        Row(space.fillMaxHeight().semantics {
+                            contentDescription = if (side == null) "문항 선택" else "${side.label} 문항"
+                            selected = active
+                            heading()
+                        }.press(label = "문항 바꾸기") { openList() }, verticalAlignment = Alignment.CenterVertically) {
+                            if (company != null) Txt(p.name, style, Modifier.weight(1f, false), color = color, lines = 1)
+                            Txt(number, style, Modifier.padding(start = if (company == null) 0.dp else 4.dp), color = color, lines = 1)
+                        }
+                        if (showTitle) {
+                            Txt("·", style, Modifier.padding(horizontal = 6.dp), color = WritingColors.Muted)
+                            Box(Modifier.weight(1f).fillMaxHeight().press(label = "질문 펼치기") { readQuestion(draft.tab) },
+                                contentAlignment = Alignment.CenterStart) {
+                                Prose(title, promptStyle, color = if (company == null) WritingColors.Ink else WritingColors.Muted, lines = 1)
+                            }
+                        }
+                    }
+                }
+                if (side != null && active && !draft.field.selection.collapsed) {
+                    CopySelection(tabs, draft, side.opposite, request)
+                } else if (active || over) {
+                    val detail = when {
+                        over -> "초과 "
+                        limit.unit == LimitUnit.CharsNoSpace -> "공백 제외 "
+                        else -> ""
+                    }
+                    val done = if (typing && active) Modifier.press(label = "완료") { focus.clearFocus() } else Modifier
+                    Box(Modifier.fillMaxHeight().then(done).padding(start = 6.dp), Alignment.CenterEnd) {
+                        FitTxt(detail + limit.progress(text), plain(if (narrow) 12.0 else 12.5, 1.3, 500),
+                            Modifier.widthIn(max = countWidth),
+                            color = if (over) Crayon.Over else WritingColors.Muted)
                     }
                 }
             }
-            if (side != null && active && !draft.field.selection.collapsed) {
-                CopySelection(tabs, draft, side.opposite, request)
-            } else if (active || over) {
-                val detail = when {
-                    over -> "초과 "
-                    limit.unit == LimitUnit.CharsNoSpace -> "공백 제외 "
-                    else -> ""
-                }
-                val done = if (typing && active) Modifier.press(label = "완료") { focus.clearFocus() } else Modifier
-                Box(Modifier.fillMaxHeight().then(done).padding(start = 6.dp), Alignment.CenterEnd) {
-                    FitTxt(detail + limit.progress(text), plain(if (narrow) 12.0 else 12.5, 1.3, 500),
-                        Modifier.widthIn(max = minOf(142.dp, width * .42f)),
-                        color = if (over) Crayon.Over else WritingColors.Muted)
-                }
+            if (preview) {
+                Prose(question, promptStyle, Modifier.fillMaxWidth().press(label = "질문 펼치기") { readQuestion(draft.tab) }
+                    .padding(horizontal = pad).padding(bottom = gap), color = WritingColors.Muted, lines = lines)
             }
-        }
-        CompositionLocalProvider(LocalInk provides WritingColors.Ink) {
-            Paper(
-                draft.field, "여기에 써 보세요", if (split) plain(16.0, 1.6, 435) else plain(17.0, 1.65, 435),
-                Modifier.weight(1f).fillMaxWidth().focusRequester(request(draft.tab)).onFocusChanged { f ->
-                    draft.focused = f.isFocused
-                    if (f.isFocused && draft.tab != tabs.layout.active) tabs.open(draft.tab)
-                },
-                label = if (side == null) "답변" else "${side.label} 답변",
-                padding = PaddingValues(start = pad, end = pad, bottom = 2.dp),
-                scroll = draft.scroll,
-            )
+            CompositionLocalProvider(LocalInk provides WritingColors.Ink) {
+                Paper(
+                    draft.field, "여기에 써 보세요", answerStyle,
+                    Modifier.weight(1f).fillMaxWidth().padding(top = if (preview) 0.dp else gap)
+                        .focusRequester(request(draft.tab)).onFocusChanged { f ->
+                            draft.focused = f.isFocused
+                            if (f.isFocused && draft.tab != tabs.layout.active) tabs.open(draft.tab)
+                        },
+                    label = if (side == null) "답변" else "${side.label} 답변",
+                    padding = PaddingValues(start = pad, end = pad, bottom = 2.dp),
+                    scroll = draft.scroll, prose = true,
+                )
+            }
         }
     }
 }
 
+@Composable
 private fun paneColor(active: Boolean) = if (active) WritingColors.ActivePane else WritingColors.OtherPane
 
 @Composable
 private fun SplitAnswers(
     tabs: AnswerTabs, wide: Boolean, compact: Boolean, shared: Boolean, opened: List<Project>, divider: Place,
-    openList: (Page.Answer) -> Unit, request: (Page.Answer) -> FocusRequester,
+    openList: () -> Unit, readQuestion: (Page.Answer) -> Unit, request: (Page.Answer) -> FocusRequester,
 ) {
     val layout = tabs.layout
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -369,9 +453,8 @@ private fun SplitAnswers(
             val q = p?.question(tab.qid)
             val draft = tabs.editor(tab)
             if (p != null && q != null && draft != null) {
-                val width = if (wide) (maxWidth - gap) * (if (tab == layout.pair.first()) share else 1f - share) else maxWidth
                 AnswerPane(tabs, draft, p, q, if (shared) null else p.nameTag(opened), side,
-                    modifier, header, width, compact, openList, request)
+                    modifier, header, compact, openList, readQuestion, request)
             } else Box(modifier)
         }
         if (wide) Row(Modifier.fillMaxSize()) {
@@ -393,6 +476,11 @@ private fun SplitAnswers(
 private fun Divider(tabs: AnswerTabs, wide: Boolean, span: Float, divider: Place, gap: Dp, share: Float) {
     val focus = LocalFocusManager.current
     val firstActive = tabs.layout.active == tabs.layout.pair.first()
+    val firstColor = paneColor(firstActive)
+    val secondColor = paneColor(!firstActive)
+    val line = WritingColors.Line
+    val paper = WritingColors.Paper
+    val grip = WritingColors.Muted
     val orientation = if (wide) Orientation.Horizontal else Orientation.Vertical
     val drag = rememberDraggableState { delta -> tabs.resize(tabs.layout.share + delta / span) }
     val first = if (wide) "왼쪽" else "윗칸"
@@ -404,13 +492,13 @@ private fun Divider(tabs: AnswerTabs, wide: Boolean, span: Float, divider: Place
         .pointerInput(tabs) { detectTapGestures { swap() } }
         .drawBehind {
             val half = if (wide) Size(center.x, size.height) else Size(size.width, center.y)
-            drawRect(paneColor(firstActive), size = half)
-            drawRect(paneColor(!firstActive), if (wide) Offset(center.x, 0f) else Offset(0f, center.y), half)
+            drawRect(firstColor, size = half)
+            drawRect(secondColor, if (wide) Offset(center.x, 0f) else Offset(0f, center.y), half)
             val edge = if (wide) Offset(0f, center.y) else Offset(center.x, 0f)
-            drawLine(WritingColors.Line, center - edge, center + edge, 1.dp.toPx())
+            drawLine(line, center - edge, center + edge, 1.dp.toPx())
             val handle = if (wide) Offset(0f, 14.dp.toPx()) else Offset(14.dp.toPx(), 0f)
-            drawLine(Color(0xFFFBFAF6), center - handle, center + handle, 11.dp.toPx(), StrokeCap.Round)
-            drawLine(Color(0xFF999990), center - handle, center + handle, 3.dp.toPx(), StrokeCap.Round)
+            drawLine(paper, center - handle, center + handle, 11.dp.toPx(), StrokeCap.Round)
+            drawLine(grip, center - handle, center + handle, 3.dp.toPx(), StrokeCap.Round)
         }, contentAlignment = Alignment.Center) {
         // 선은 가늘게 두고 손잡이 부분만 양옆으로 더 넓게 누를 수 있게 한다.
         val target = if (wide) Modifier.requiredSize(44.dp, 62.dp) else Modifier.requiredSize(62.dp, 44.dp)

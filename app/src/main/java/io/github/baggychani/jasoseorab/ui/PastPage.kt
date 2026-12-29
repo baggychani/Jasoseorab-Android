@@ -47,7 +47,9 @@ import java.time.ZoneId
 @Composable
 fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
     val pages = LocalPages.current
-    val q = desk.project(pid)?.question(qid) ?: return Gone()
+    val project = desk.project(pid) ?: return Gone()
+    val q = project.question(qid) ?: return Gone()
+    val limit = project.limitOf(q)
     val scope = rememberCoroutineScope()
     val state = rememberLazyListState()
     var list by remember { mutableStateOf<List<Snapshot>?>(null) }
@@ -95,7 +97,7 @@ fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
             Paper(input, "예) 면접 전에 읽을 글", plain(18.0), Modifier.fillMaxWidth().heightIn(min = 52.dp).dashedLine().focusRequester(focus),
                 label = "기록 이름", single = true, input = InputTransformation.maxLengthReject(100), padding = PaddingValues(vertical = 10.dp))
             Txt("${input.text.length} / 100자", plain(13.0), Modifier.padding(vertical = 8.dp), color = Crayon.Soft)
-            Txt(row?.content ?: q.content, plain(15.0, 1.7), Modifier.padding(top = 8.dp), lines = 6)
+            Prose(row?.content ?: q.content, plain(15.0, 1.7), Modifier.padding(top = 8.dp), lines = 6)
         }
         Acts {
             Btn("취소", enabled = !busy) { naming = null }
@@ -123,9 +125,10 @@ fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
                         val info = listOfNotNull(
                             "지금 글".takeIf { current },
                             whenWritten(s.at).takeIf { s.name.isNotBlank() },
-                            "${s.content.codePointCount(0, s.content.length)}자",
+                            limit.measuredText(s.content),
                         )
-                        Txt(info.joinToString(" · "), plain(13.5, 1.35), color = if (current) Crayon.Blue else Crayon.Soft)
+                        Txt(info.joinToString(" · "), plain(13.5, 1.35), Modifier.padding(top = TitleInfoGap),
+                            color = if (current) Crayon.Blue else Crayon.Soft)
                     }
                     Box(Modifier.size(48.dp).semantics { contentDescription = title + if (s.starred) " 별표 해제" else " 별표 고정" }
                         .press(!busy) { save(s, s.name, !s.starred) }, Alignment.Center) {
@@ -133,7 +136,7 @@ fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
                     }
                 }
                 if (s.type != "manual" && s.label.isNotBlank()) Txt(s.label.substringBefore(':'), plain(13.5, 1.4), color = Crayon.Blue, lines = 1)
-                Txt(s.content.ifEmpty { "빈 답변" }, plain(15.0, 1.7), Modifier.fillMaxWidth().press(label = if (open) "접기" else "펼치기") {
+                Prose(s.content.ifEmpty { "빈 답변" }, plain(15.0, 1.7), Modifier.fillMaxWidth().press(label = if (open) "접기" else "펼치기") {
                     opened = if (open) null else s.id
                 }.padding(top = 4.dp), lines = if (open) Int.MAX_VALUE else 2)
                 if (open) Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),

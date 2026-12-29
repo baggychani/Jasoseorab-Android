@@ -41,10 +41,18 @@ data class Limit(
 
     fun isOver(text: String) = max > 0 && unit != LimitUnit.None && measure(text) > max
 
+    fun measuredText(text: String) = "${format(measure(text))}$suffix"
+
     /** "312 / 700자"처럼 지금 분량을 한 줄로 */
     fun progress(text: String): String {
         val now = format(measure(text))
-        return if (max > 0 && unit != LimitUnit.None) "$now / ${format(max)}$suffix" else "$now$suffix"
+        return when {
+            unit == LimitUnit.None -> "$now$suffix"
+            min > 0 && max > 0 -> "$now / ${format(min)}~${format(max)}$suffix"
+            min > 0 -> "$now / ${format(min)}$suffix 이상"
+            max > 0 -> "$now / ${format(max)}$suffix"
+            else -> "$now$suffix"
+        }
     }
 
     /** "최대 700자 · 공백 제외"처럼 기준을 한 줄로 */

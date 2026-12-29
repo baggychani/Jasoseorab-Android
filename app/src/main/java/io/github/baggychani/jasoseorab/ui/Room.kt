@@ -71,6 +71,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -94,8 +95,10 @@ import io.github.baggychani.jasoseorab.Toast
 import io.github.baggychani.jasoseorab.Update
 import io.github.baggychani.jasoseorab.core.Deadline
 import io.github.baggychani.jasoseorab.core.Project
-import io.github.baggychani.jasoseorab.core.ProjectStatus
+import io.github.baggychani.jasoseorab.core.tracksDeadline
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.min
 import kotlinx.coroutines.delay
@@ -107,6 +110,9 @@ val LocalBell = compositionLocalOf<Bell> { error("알림이 없음") }
 /** 서랍장이 있는 방. 벽과 바닥, 서랍장, 뽑아 놓은 종이까지 화면 전부다. */
 @Composable
 fun Room(desk: Desk, art: Art, link: PcLink, update: Update, bell: Bell) {
+    val context = LocalContext.current
+    val display = remember(context) { Appearance(context) }
+    val night = display.mode.isDark(isSystemInDarkTheme())
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val outside = LocalDensity.current
         val rem = min(constraints.maxWidth.toFloat(), 440 * outside.density) / 39
@@ -116,7 +122,11 @@ fun Room(desk: Desk, art: Art, link: PcLink, update: Update, bell: Bell) {
             LocalDensity provides Density(rem / 10, outside.fontScale.coerceIn(.9f, 1.3f)),
             LocalArt provides art,
             LocalBell provides bell,
-            LocalTextSelectionColors provides TextSelectionColors(Crayon.Blue, Crayon.Yellow.copy(alpha = .55f)),
+            LocalAppearance provides display,
+            LocalNight provides night,
+            LocalInk provides if (night) Crayon.NightInk else Crayon.FixedInk,
+            LocalTextSelectionColors provides if (night) TextSelectionColors(Color(0xFFAFCBFF), Color(0x66597DC8))
+                else TextSelectionColors(Crayon.FixedBlue, Crayon.Yellow.copy(alpha = .55f)),
         ) {
             if (desk.failed) Failed(desk)
             else {
@@ -132,13 +142,13 @@ private fun BoxScope.Failed(desk: Desk) {
     val scope = rememberCoroutineScope()
     Column(Modifier.align(Alignment.Center).padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt("글을 불러오지 못했어요", hand(24.0), color = onWall())
-        Txt("글은 핸드폰에 그대로 있어요.", plain(15.0), color = onWall())
+        Txt("글은 핸드폰에 그대로 있어요.", plain(15.0), Modifier.padding(top = TitleInfoGap), color = onWall())
         Row { Btn("다시 열기", R.drawable.btn_yellow) { scope.launch { desk.open() } } }
     }
 }
 
 @Composable
-private fun onWall() = if (isSystemInDarkTheme()) Crayon.Night else Crayon.Ink
+private fun onWall() = if (LocalNight.current) Crayon.Night else Crayon.Ink
 
 @Composable
 private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: Frame) {
@@ -157,8 +167,10 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: 
     cabinet.onBump = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
     BackHandler(cabinet.open || pages.top != null) { if (desk.receiving) return@BackHandler; if (pages.top != null) pages.close() else cabinet.go(cabinet.active, false) }
-    // 쓰는 종이는 밤에도 밝은 종이라, 시계와 배터리는 짙게 보인다.
-    BarColors(light = pages.top?.page?.edits == true || !isSystemInDarkTheme() && !cabinet.open && pages.top == null)
+    val front = pages.top?.page
+    val light = !LocalNight.current
+    val lightBackground = light && (front?.edits == true || !cabinet.open && front == null)
+    BarColors(lightBackground, lightBackground || (light && front is Page.App))
     // 종이에 쓰는 동안에는 PC의 글을 넣지 않고, 다 덮으면 맞춘다.
     SideEffect { link.editing = { pages.stack.any { it.page.edits } } }
     val editing = pages.stack.any { it.page.edits }
@@ -190,7 +202,7 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: 
 
     CompositionLocalProvider(LocalPages provides pages) {
         val busy = pages.stack.any { !it.leaving }
-        Box(Modifier.fillMaxSize()) {
+        ModeSurface(enabled = !calm && front == Page.Appearance && busy) {
             Box(Modifier.fillMaxSize().graphicsLayer { behind(pages.stack, frame.w, frame.h) }.then(if (busy) Modifier.clearAndSetSemantics { } else Modifier)) {
                 // 서랍장 위의 바로가기는 크기가 정해져 있어 글씨를 조금만 키운다.
                 val density = LocalDensity.current
@@ -210,10 +222,15 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: 
 }
 
 @Composable
-private fun BarColors(light: Boolean) {
+private fun BarColors(lightStatus: Boolean, lightNavigation: Boolean) {
     val window = LocalActivity.current?.window ?: return
     val view = LocalView.current
-    SideEffect { WindowCompat.getInsetsController(window, view).let { it.isAppearanceLightStatusBars = light; it.isAppearanceLightNavigationBars = light } }
+    SideEffect {
+        WindowCompat.getInsetsController(window, view).let {
+            it.isAppearanceLightStatusBars = lightStatus
+            it.isAppearanceLightNavigationBars = lightNavigation
+        }
+    }
 }
 
 // ---------- 벽과 서랍장 ----------
@@ -227,7 +244,7 @@ private fun DrawScope.tile(image: ImageBitmap, top: Float, width: Float, height:
 private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: Pages) {
     val f = c.frame
     val art = LocalArt.current
-    val night = isSystemInDarkTheme()
+    val night = LocalNight.current
     val wall = art[if (night) R.drawable.wall_night else R.drawable.wall]
     val floor = art[if (night) R.drawable.floor_night else R.drawable.floor]
     val below = if (night) Color(0xFF533F31) else Color(0xFFE2B472)
@@ -246,7 +263,7 @@ private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: P
                     Txt("답변과 소재 찾기", plain(16.0), Modifier.weight(1f), color = Crayon.Soft, lines = 1)
                 }
                 LinkPic(link, idle, pages.calm, Modifier.offset(317.dp, 8.dp)) { pages.open(Page.Drive, it) }
-                HomeActions(desk, link, c, pages, idle, Modifier.offset(18.dp, 75.dp))
+                HomeActions(desk, pages, idle, Modifier.offset(x = 18.dp))
             }
             Box(Modifier.offset(0.dp, 178.dp).size(390.dp, 520.dp).art(R.drawable.cab))
             val junk = desk.shelf.trash.size
@@ -256,6 +273,7 @@ private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: P
             Txt(if (junk > 0) "휴지통 $junk" else "휴지통", hand(16.0, 1.0), Modifier.offset(101.dp, 695.dp).width(90.dp).clearAndSetSemantics { }, color = onWall(), lines = 1, align = TextAlign.Center)
             Box(Modifier.offset(200.dp, 603.dp).size(90.dp, 90.dp).semantics { contentDescription = "백업" }.press(idle) { pages.open(Page.Tools, it) }) { Pic(R.drawable.backup, Modifier.size(90.dp)) }
             Txt("백업", hand(16.0, 1.0), Modifier.offset(200.dp, 695.dp).width(90.dp).clearAndSetSemantics { }, color = onWall(), lines = 1, align = TextAlign.Center)
+            Wrench(idle, f) { pages.open(Page.Appearance, it) }
             if (update.found != null) Box(Modifier.offset(12.dp, 680.dp).graphicsLayer { alpha = c.wallShown }.press(idle, "새 버전 보기") { pages.open(Page.Update, it) }.padding(4.dp)) { Tag("새 버전", art = R.drawable.tag_yellow, width = 92.dp, height = 36.dp) }
         }
     }
@@ -263,59 +281,56 @@ private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: P
 
 /** 왼쪽에서는 쓰기로 바로 가고, 오른쪽에서는 가장 가까운 마감의 지원서를 펼친다. */
 @Composable
-private fun HomeActions(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enabled: Boolean, modifier: Modifier) {
-    val today = today()
+private fun HomeActions(desk: Desk, pages: Pages, enabled: Boolean, modifier: Modifier) {
+    val now = currentMinute()
     val all = desk.shelf.projects
-    val writing = remember(all) { all.filter { !it.isArchived && it.status == ProjectStatus.Writing } }
     val active = pages.answers.layout.active
     val last = remember(all, active) {
         // 직접 열었던 문항은 아직 한 글자도 쓰지 않았어도 다른 답변보다 먼저 보여 준다.
         val open = active?.let { tab -> all.find { it.id == tab.pid && !it.isArchived } }
         val question = active?.let { open?.question(it.qid) }
         if (open != null && question != null) open to question
-        else writing.asSequence().flatMap { p -> p.questions.asSequence().filterNot { it.isEmpty }.map { p to it } }
+        else all.asSequence().filter { it.tracksDeadline }.flatMap { p -> p.questions.asSequence().filterNot { it.isEmpty }.map { p to it } }
             .maxByOrNull { it.second.updatedAt }
     }
-    val near = remember(writing, today) {
-        writing.filter { (Deadline.daysLeft(it.deadline, today) ?: -1) >= 0 }.minByOrNull { it.deadline }
-    }
-    val archived = all.count { it.isArchived }
-    Row(modifier.size(354.dp, 90.dp).art(R.drawable.card), verticalAlignment = Alignment.CenterVertically) {
+    val near = remember(all, now) { Deadline.next(all, now) }
+    // 검색창과 서랍장 사이에서 카드의 중심은 그대로 둔다.
+    val cardHeight = 100.dp
+    Row(modifier.offset(y = 120.dp - cardHeight / 2).size(354.dp, cardHeight).art(R.drawable.card),
+        verticalAlignment = Alignment.CenterVertically) {
         val resume = last?.let { (p, q) -> Page.Answer(p.id, q.id) }
+        val half = Modifier.weight(1f).height(cardHeight)
         HomeAction(if (resume == null) "새 지원서 쓰기" else "이어서 쓰기",
             last?.first?.name ?: "지원 정보와 문항 입력",
             last?.let { (p, q) ->
                 val number = p.questions.indexOfFirst { it.id == q.id } + 1
-                val length = q.content.codePointCount(0, q.content.length)
-                "${number}번 문항 · ${length}자"
+                "${number}번 문항 · ${p.limitOf(q).measuredText(q.content)}"
             }.orEmpty(),
-            Modifier.weight(1f).press(enabled) { pages.open(resume ?: Page.NewApp, it) })
-        Box(Modifier.size(1.dp, 56.dp).drawBehind { drawRect(Crayon.Line) })
-        val right = Modifier.weight(1f)
-        when {
-            near != null -> {
-                val day = Deadline.label(requireNotNull(Deadline.daysLeft(near.deadline, today)))
-                val words = Deadline.describe(near.deadline).split(' ')
-                val date = words.take(2).joinToString(" ")
-                // 왼쪽과 같은 지원서면 이름을 또 적지 않고 날짜를 크게 보여 준다.
-                val same = near.id == last?.first?.id
-                HomeAction("마감 $day", if (same) date else near.name, if (same) words.drop(2).joinToString(" ") else "$date ${Deadline.time(near.deadline)}".trimEnd(),
-                    right.press(enabled, label = "${near.name} 열기") { pages.open(Page.App(near.id), it) })
-            }
-            archived > 0 -> HomeAction("보관함", "보관한 지원서 ${archived}곳", "", right.press(enabled) { pages.open(Page.Archive, it) })
-            all.isEmpty() && !link.linked -> HomeAction("PC에서 가져오기", "구글 드라이브 연동", "", right.press(enabled) { pages.open(Page.Drive, it) })
-            else -> HomeAction("지원서 보기", "다가오는 마감 없음", "", right.press(enabled) { c.go(Drawer.Apps, true) })
+            half.press(enabled) { pages.open(resume ?: Page.NewApp, it) }.padding(start = 24.dp, end = 12.dp), paired = near != null)
+        if (near == null) {
+            PaperFlight(Modifier.weight(1f).padding(end = 16.dp))
+        } else {
+            val rule = Crayon.Line
+            Box(Modifier.size(1.dp, 56.dp).drawBehind { drawRect(rule) })
+            val day = Deadline.label(requireNotNull(Deadline.daysLeft(near.deadline, now.toLocalDate())))
+            val words = shortDeadline(near.deadline).split(' ')
+            val date = words.take(2).joinToString(" ")
+            // 왼쪽과 같은 지원서면 이름을 또 적지 않고 날짜를 크게 보여 준다.
+            val same = near.id == last?.first?.id
+            HomeAction("마감 $day", if (same) date else near.name, if (same) words.drop(2).joinToString(" ") else "$date ${shortTime(near.deadline)}".trimEnd(),
+                half.press(enabled, label = "${near.name} 열기") { pages.open(Page.App(near.id), it) }.padding(start = 18.dp, end = 24.dp), paired = true)
         }
     }
 }
 
 @Composable
-private fun HomeAction(title: String, name: String, detail: String, modifier: Modifier) {
-    Column(modifier.height(90.dp).padding(horizontal = 15.dp), verticalArrangement = Arrangement.Center) {
+private fun HomeAction(title: String, name: String, detail: String, modifier: Modifier, paired: Boolean) {
+    Column(modifier, verticalArrangement = Arrangement.Center) {
         Txt(title, hand(18.0, 1.3), color = Crayon.Blue, lines = 1)
-        Txt(name, plain(if (detail.isBlank()) 13.5 else 16.0, 1.4, 500), Modifier.padding(top = 3.dp),
+        Txt(name, plain(if (detail.isBlank()) 13.5 else 16.0, 1.4, 500), Modifier.padding(top = TitleInfoGap),
             color = if (detail.isBlank()) Crayon.Soft else Crayon.Ink, lines = 1)
-        if (detail.isNotBlank()) Txt(detail, plain(13.0, 1.4, 500), color = Crayon.Soft, lines = 1)
+        // 양쪽에 글이 있을 때는 빈 부가 정보 한 줄의 높이도 잡아 제목을 나란히 놓는다.
+        if (paired || detail.isNotBlank()) Txt(detail, plain(13.0, 1.4, 500), color = Crayon.Soft, lines = 1)
     }
 }
 
@@ -332,9 +347,7 @@ private fun BoxScope.Head(desk: Desk, c: Cabinet, modifier: Modifier) {
         if (c.open || c.p > 0) {
             Txt(d.label, hand(28.0), Modifier.semantics { heading() }, color = Crayon.Cream)
             if (d == Drawer.Apps && c.open) {
-                Box(Modifier.size(112.dp, 48.dp).press { pages.open(Page.Archive, it) }, Alignment.Center) {
-                    Tag(if (archived == 0) "보관함" else "보관함 $archived", art = R.drawable.tag_yellow, width = 108.dp, height = 38.dp)
-                }
+                ArchiveBox(archived, Modifier.press { pages.open(Page.Archive, it) })
             }
             Txt(count, plain(15.0, weight = 600), color = Crayon.Cream)
         }
@@ -407,7 +420,7 @@ private fun BoxScope.Front(d: Drawer, c: Cabinet) {
             }
         }.art(paper)) {
         Box(Modifier.align(Alignment.TopCenter).padding(top = if (d == Drawer.Apps) 13.dp else 8.dp).size(150.dp, 42.dp).art(R.drawable.label).padding(horizontal = 8.dp), Alignment.Center) {
-            FitTxt(name, hand(21.0, 1.0), color = Crayon.Ink)
+            FitTxt(name, hand(21.0, 1.0), color = Crayon.FixedInk)
         }
     }
 }
@@ -440,8 +453,22 @@ private fun BoxScope.Notice(desk: Desk, f: Frame) {
         }
     }
     if (desk.trouble) Box(Modifier.align(Alignment.TopCenter).padding(top = with(LocalDensity.current) { f.top.toDp() } + 4.dp).width(340.dp).height(50.dp).semantics { liveRegion = LiveRegionMode.Assertive }.art(R.drawable.tag_orange), Alignment.Center) {
-        Txt("아직 저장하지 못했어요. 핸드폰의 남은 공간을 확인해 주세요", plain(13.5, 1.3, 700), color = Crayon.Ink, lines = 2)
+        Txt("아직 저장하지 못했어요. 핸드폰의 남은 공간을 확인해 주세요", plain(13.5, 1.3, 700), color = Crayon.FixedInk, lines = 2)
     }
+}
+
+/** 마감과 알림은 분이 바뀌거나 앱으로 돌아왔을 때 다시 계산한다. */
+@Composable
+internal fun currentMinute(): LocalDateTime {
+    val focused = LocalWindowInfo.current.isWindowFocused
+    var minute by remember(focused) { mutableStateOf(LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)) }
+    LaunchedEffect(focused) {
+        while (focused) {
+            delay(60_000L - System.currentTimeMillis() % 60_000L)
+            minute = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
+        }
+    }
+    return minute
 }
 
 /** 오늘. 자정을 넘기면 다시 센다. */

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -31,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,23 +98,31 @@ fun AppsDrawer(desk: Desk, link: PcLink, c: Cabinet, open: Boolean) {
     RewindWhenShut(c, Drawer.Apps) { state.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(start = 19.dp, end = 19.dp, top = pad, bottom = 150.dp), userScrollEnabled = open) {
         item(key = "new") {
-            Column(Modifier.fold(c, Drawer.Apps, state, 0, pad)) {
-                NewButton("새 지원서 쓰기", Modifier.padding(bottom = 10.dp), open, Modifier.ink(c, Drawer.Apps)) { pages.open(Page.NewApp, it) }
-                Box(Modifier.ink(c, Drawer.Apps)) { ResumeAnswers(enabled = open) }
-            }
+            NewButton("새 지원서 쓰기", Modifier.fold(c, Drawer.Apps, state, 0, pad).padding(bottom = 10.dp),
+                open, Modifier.ink(c, Drawer.Apps)) { pages.open(Page.NewApp, it) }
         }
         itemsIndexed(list, key = { _, p -> p.id }) { i, p ->
             // 맨 아래 것도 위의 것들과 같은 만큼만 보인다.
             Box(Modifier.fillMaxWidth().height(if (i == list.lastIndex) 116.dp else 96.dp).fold(c, Drawer.Apps, state, i + 1, pad)) {
                 val blue = p.status.isSubmitted
                 CompositionLocalProvider(LocalInk provides if (blue) Crayon.Cream else Crayon.Ink) {
-                    Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).size(352.dp, 116.dp).press(open) { pages.open(Page.App(p.id), it) }
+                    Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).size(352.dp, 116.dp)
+                        .semantics { if (p.pinned) stateDescription = "맨 위에 고정됨" }
+                        .press(open) { pages.open(Page.App(p.id), it) }
                         .art(if (blue) R.drawable.card_blue else R.drawable.card).ink(c, Drawer.Apps).padding(start = 22.dp, end = 17.dp, top = 17.dp)) {
-                        Column(Modifier.padding(top = 2.dp)) {
+                        if (p.pinned) PaperPin(Modifier.offset(x = (-15).dp, y = (-10).dp))
+                        Column(Modifier.padding(top = 2.dp), Arrangement.spacedBy(TitleInfoGap)) {
                             Txt(p.name, hand(23.0), Modifier.padding(end = 80.dp), lines = 1)
                             val qs = p.questions
-                            val pin = if (p.pinned) "고정" else ""
-                            Txt(listOf(pin, p.role, "답변 ${qs.count { !it.isEmpty }}/${qs.size}").filter(String::isNotBlank).joinToString(" · "), plain(14.5, 1.5), Modifier.padding(end = 80.dp), lines = 1)
+                            val style = plain(14.5, 1.5)
+                            // 긴 직무명만 줄이고 답변 수는 항상 남긴다.
+                            Row(Modifier.padding(end = 80.dp)) {
+                                if (p.role.isNotBlank()) {
+                                    Txt(p.role, style, Modifier.weight(1f, false), lines = 1)
+                                    Txt(" · ", style)
+                                }
+                                Txt("답변 ${qs.count { !it.isEmpty }}/${qs.size}", style, lines = 1)
+                            }
                         }
                         DueTag(p, Modifier.align(Alignment.TopEnd))
                         AppMenuButton(p, open, Modifier.align(Alignment.TopEnd).padding(top = 34.dp))
@@ -156,9 +167,11 @@ fun NotesDrawer(desk: Desk, c: Cabinet, open: Boolean) {
 
 @Composable
 private fun NoteCard(m: Material, modifier: Modifier, inner: Modifier, open: Boolean, onClick: (Rect) -> Unit) {
-    Column(modifier.size(170.dp).press(open, onClick = onClick).art(noteCard(m.id)).then(inner).padding(horizontal = 15.dp, vertical = 16.dp), Arrangement.spacedBy(5.dp)) {
+    Column(modifier.size(170.dp).press(open, onClick = onClick).art(noteCard(m.id)).then(inner).padding(horizontal = 15.dp, vertical = 16.dp), Arrangement.spacedBy(TitleInfoGap)) {
         Txt(m.name, hand(19.0), color = Crayon.Ink, lines = 2)
-        Txt(m.preview.ifEmpty { m.tags.joinToString(" ") { "#$it" } }, plain(14.0, 1.5), color = Crayon.Ink, lines = 4)
+        val preview = m.preview
+        if (preview.isNotEmpty()) Prose(preview, plain(14.0, 1.5), color = Crayon.Ink, lines = 4)
+        else Txt(m.tags.joinToString(" ") { "#$it" }, plain(14.0, 1.5), color = Crayon.Ink, lines = 4)
     }
 }
 
@@ -187,7 +200,7 @@ fun SpecsDrawer(desk: Desk, c: Cabinet, open: Boolean) {
 private fun SpecCard(s: Spec, modifier: Modifier, inner: Modifier, open: Boolean, onClick: (Rect) -> Unit) =
     Row(modifier.fillMaxWidth().height(116.dp).press(open, onClick = onClick).art(R.drawable.card).then(inner).padding(start = 16.dp, end = 20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Pic(kindArt(s.kind), Modifier.size(66.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(TitleInfoGap)) {
             Txt(s.name, hand(21.0), color = Crayon.Ink, lines = 2)
             Txt(s.kind.label, plain(14.0), color = Crayon.Soft, lines = 1)
         }

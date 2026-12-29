@@ -155,8 +155,9 @@ fun ColumnScope.DrivePage(desk: Desk, link: PcLink) {
 }
 
 @Composable
-private fun Told(title: String, text: String, names: List<String>) = Column(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(4.dp)) {
-    Txt(title, hand(20.0))
+private fun Told(title: String, text: String, names: List<String>) = Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+    Txt(title, hand(20.0), Modifier.padding(bottom = TitleInfoGap))
     Txt(text, plain(15.0))
-    if (names.isNotEmpty()) Txt(names.take(8).joinToString("\n") { "• $it" } + if (names.size > 8) "\n• 그 밖의 ${names.size - 8}개" else "", plain(15.0, weight = 600), color = Crayon.Blue)
+    if (names.isNotEmpty()) Txt(names.take(8).joinToString("\n") { "• $it" } + if (names.size > 8) "\n• 그 밖의 ${names.size - 8}개" else "",
+        plain(15.0, weight = 600), Modifier.padding(top = 4.dp), color = Crayon.Blue)
 }
