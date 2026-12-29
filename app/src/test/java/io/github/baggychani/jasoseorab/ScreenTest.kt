@@ -395,7 +395,11 @@ class ScreenTest {
         val note = board.allNotifications.single()
         assertEquals("구름빵집, 3일 뒤 마감이에요", note.extras.getString("android.title"))
         rule.runOnUiThread { app.bell.opening = shadowOf(note.contentIntent).savedIntent.getStringExtra(Bell.OPEN) }
-        rule.waitForIdle(); rule.onNodeWithText("이 지원서 버리기").assertExists()
+        // 글 선택 직후의 동기화 동안에는 알림으로 여는 종이와 터치가 잠시 대기한다.
+        until("알림으로 지원서 열기") {
+            app.bell.opening == null && app.link.doing == null && !app.desk.receiving && seen("지원서 메뉴")
+        }
+        rule.onNodeWithText("이 지원서 버리기").assertExists()
         picture("지원서 메뉴"); tap("정보 고치기"); shot("25-마감 알림 줄")
     }
 

@@ -45,10 +45,22 @@ object Crayon {
     val Night = Color(0xFFFFF3D6)
 }
 
+/** 답변을 쓰는 종이. 두 칸을 쓸 때만 같은 종이 위에 밝기가 다른 바탕을 얹는다. */
+internal object WritingColors {
+    val Accent = Color(0xFF2B528D)
+    val Selected = Color(0xFFEAF0FC)
+    val Paper = Color(0xFFFFFCF6)
+    val Ink = Color(0xFF252B37)
+    val Muted = Color(0xFF646B75)
+    val ActivePane = Color.White.copy(alpha = .88f)
+    val OtherPane = Color(0xFFEBE8E1).copy(alpha = .46f)
+    val Line = Color(0xFFCCC9BF)
+}
+
 val Heejoy = FontFamily(Font(R.font.heejoy, FontWeight.SemiBold))
 
 @OptIn(ExperimentalTextApi::class)
-val Pretendard = FontFamily(listOf(500, 600, 700).map {
+val Pretendard = FontFamily(listOf(435, 500, 600, 700).map {
     Font(R.font.pretendard, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
 })
 

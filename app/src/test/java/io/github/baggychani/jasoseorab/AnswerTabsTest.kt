@@ -39,6 +39,19 @@ class AnswerTabsTest {
         assertEquals(AnswerLayout(), both.remove(a).remove(b))
     }
 
+    @Test fun `접어 둔 두 칸은 목록에서 다시 펴고 쓰던 쪽만 교체해도 크기와 탭 순서가 남는다`() {
+        val both = AnswerLayout().open(a).open(b, beside = true).resize(.6f)
+        val single = both.open(c)
+        assertEquals(listOf(c), single.visible)
+        val restored = single.select(a)
+        assertEquals(listOf(a, b), restored.visible)
+        assertEquals(restored, restored.select(a))
+        val left = restored.select(c)
+        assertEquals(restored.copy(pair = listOf(c, b), active = c), left)
+        val right = left.select(b).select(a)
+        assertEquals(restored.copy(pair = listOf(c, a), active = a), right)
+    }
+
     @Test fun `꺼진 뒤에는 본문 없이 문항별 선택과 스크롤을 복원하고 사라진 문항만 뺀다`() {
         val layout = AnswerLayout().open(a).open(b).open(c).open(a, beside = true).resize(.65f)
         val saved = AnswerSession(layout, mapOf(a to AnswerPosition(1, 5, 53), c to AnswerPosition(7, 3, 24)), true)

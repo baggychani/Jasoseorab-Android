@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -47,7 +49,7 @@ class AnswerScreenTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
     private val app get() = rule.activity.application as JasoseorabApp
     private val limit = Limit(LimitUnit.Chars, max = 700)
-    private val first = Question.new("함께 일한 경험", limit).write("시집을 만들었습니다.", 1)
+    private val first = Question.new("함께 일한 경험", limit, "어떤 일을 맡았는지 구체적으로 적어 주세요.").write("시집을 만들었습니다.", 1)
     private val second = Question.new("지원 동기", limit).write("책을 좋아합니다.", 1)
     private val one = Project.new("구름출판사", "편집", "2032-05-02", limit, listOf(first, second))
     // 다른 지원서가 같은 문항 ID를 가지고 있는 경우도 서로의 글을 덮어쓰면 안 된다.
@@ -58,11 +60,18 @@ class AnswerScreenTest {
         rule.waitForIdle()
     }
     private fun menu(text: String) { tap("답변 메뉴"); tap(text) }
+    private fun openTabs() = tap("열린 문항")
 
     private fun button(label: String) = rule.onNode(hasContentDescription(label) and hasClickAction())
     private fun field(label: String) = rule.onNode(hasContentDescription(label) and hasSetTextAction())
     private fun edit(label: String, text: String) {
         field(label).performSemanticsAction(SemanticsActions.RequestFocus) { it() }.performTextReplacement(text)
+        rule.waitForIdle()
+    }
+
+    private fun resize(qualifiers: String) {
+        rule.runOnUiThread { RuntimeEnvironment.setQualifiers(qualifiers) }
+        rule.activityRule.scenario.recreate()
         rule.waitForIdle()
     }
 
@@ -110,10 +119,11 @@ class AnswerScreenTest {
         rule.waitForIdle()
         assertTrue(session().layout.share > .5f)
         val before = session().layout
-        tap("새 탭")
+        menu("새 탭")
         button("구름출판사 2번 열기").performClick()
         edit("답변", "어릴 때 읽은 책을 다시 만났습니다.")
         shot("3-다른 문항")
+        openTabs()
         button("구름출판사 2번 탭 닫기").performClick()
         rule.waitForIdle()
         assertEquals(before.pair, session().layout.visible)
@@ -135,6 +145,79 @@ class AnswerScreenTest {
         tap("이어서 쓰기")
         assertTrue(session().writing)
         field("답변").assertExists()
+    }
+
+    @Test fun `열린 문항에서 다른 탭을 고르면 쓰던 칸만 바뀌고 이미 보이는 탭은 자리에서 선택된다`() {
+        val cloudFirst = Page.Answer(one.id, first.id)
+        val cloudSecond = Page.Answer(one.id, second.id)
+        val pencil = Page.Answer(two.id, first.id)
+        openTabs()
+        tap("이 지원서의 문항")
+        tap("2번 문항으로")
+        edit("답변", "책 한 권을 함께 만드는 일이 좋아서입니다.")
+        menu("나란히 쓰기")
+        tap("연필서점 1번 열기")
+        edit("아랫칸 답변", "책방을 찾는 이들과 독서 모임을 꾸렸습니다.")
+        button("윗칸 문항").assertIsNotSelected()
+        button("아랫칸 문항").assertIsSelected()
+        openTabs()
+        shot("9-열린 문항")
+        tap("구름출판사 1번 탭")
+        assertEquals(listOf(cloudSecond, cloudFirst), session().layout.visible)
+        assertEquals(cloudFirst, session().layout.active)
+        assertEquals(listOf(cloudFirst, cloudSecond, pencil), session().layout.items)
+        edit("아랫칸 답변", "다섯 명의 시를 모아 책으로 엮었습니다.")
+        openTabs()
+        tap("구름출판사 2번 탭")
+        assertEquals(listOf(cloudSecond, cloudFirst), session().layout.visible)
+        assertEquals(cloudSecond, session().layout.active)
+        button("윗칸 문항").assertIsSelected()
+        button("아랫칸 문항").assertIsNotSelected()
+        rule.runOnUiThread { app.desk.saveNow() }
+        val result = saved()
+        assertEquals(listOf("다섯 명의 시를 모아 책으로 엮었습니다.", "책 한 권을 함께 만드는 일이 좋아서입니다."),
+            result.getValue(one.id).questions.map { it.content })
+        assertEquals("책방을 찾는 이들과 독서 모임을 꾸렸습니다.", result.getValue(two.id).questions.single().content)
+    }
+
+    @Test fun `목록에서 탭을 끌어 두 칸을 만들고 모든 문항에서 쓰던 칸만 바꾼다`() {
+        val cloud = Page.Answer(one.id, first.id)
+        val pencil = Page.Answer(two.id, first.id)
+        menu("새 탭")
+        tap("연필서점 1번 열기")
+        openTabs()
+        button("구름출판사 1번 탭").performTouchInput {
+            down(center)
+            advanceEventTime(750)
+            moveTo(center - Offset(0f, 100f), 40)
+            moveTo(center - Offset(0f, 770f), 180)
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(cloud, pencil), session().layout.visible)
+        assertEquals(pencil, session().layout.active)
+        openTabs()
+        tap("모든 문항 보기")
+        tap("구름출판사 2번 열기")
+        assertEquals(listOf(cloud, Page.Answer(one.id, second.id)), session().layout.visible)
+        button("아랫칸 문항").assertIsSelected()
+        tap("답변 메뉴")
+        tap("두 문항 자리 바꾸기")
+        button("윗칸 문항").assertIsSelected()
+    }
+
+    @Test fun `긴 질문과 초과 분량을 확인한 뒤에도 쓰던 답변을 그대로 고친다`() {
+        val answer = "가나다라마바사 ".repeat(88)
+        edit("답변", answer)
+        tap("답변 메뉴")
+        shot("12-문항 메뉴")
+        tap("질문 펼치기")
+        rule.onNode(hasText(first.prompt)).assertExists()
+        rule.onNode(hasText("4자 넘쳤어요")).assertExists()
+        tap("질문 접기")
+        field("답변").assertExists()
+        rule.runOnUiThread { app.desk.saveNow() }
+        assertEquals(answer, saved().getValue(one.id).questions.first().content)
     }
 
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f)
@@ -203,9 +286,7 @@ class AnswerScreenTest {
         menu("나란히 쓰기")
         button("구름출판사 2번 열기").performClick()
         rule.waitForIdle()
-        rule.runOnUiThread { RuntimeEnvironment.setQualifiers("w840dp-h411dp-land-xhdpi") }
-        rule.activityRule.scenario.recreate()
-        rule.waitForIdle()
+        resize("w840dp-h411dp-land-xhdpi")
         edit("왼쪽 답변", "첫 책을 만들었습니다.")
         edit("오른쪽 답변", "두 번째 책을 찾았습니다.")
         shot("6-가로로 쓰기")
@@ -222,9 +303,7 @@ class AnswerScreenTest {
         rule.waitForIdle()
         button("두 문항 자리 바꾸기").performTouchInput { swipe(center, center - Offset(0f, 345f), 400) }
         rule.waitForIdle()
-        rule.runOnUiThread { RuntimeEnvironment.setQualifiers("w360dp-h224dp-xhdpi") }
-        rule.activityRule.scenario.recreate()
-        rule.waitForIdle()
+        resize("w360dp-h224dp-xhdpi")
         edit("윗칸 답변", "두 번째 시집입니다.")
         edit("아랫칸 답변", "도서관에 책을 기증했습니다.")
         shot("7-자판 위의 작은 두 칸")
@@ -238,5 +317,40 @@ class AnswerScreenTest {
         val both = saved().getValue(one.id).questions
         assertTrue(both[0].content.contains("도서관"))
         assertEquals("도서관에 책을 기증했습니다.", both[1].content)
+    }
+
+    @Test fun `긴 답변을 쓰다가 자판 위에 두 칸만 남아도 문항 목록과 답변 메뉴를 열 수 있다`() {
+        val poems = """
+            다섯 명이 함께 만든 시집에서 저는 원고를 모으고 교정을 맡았습니다. 처음에는 각자 고친 파일을 메일로 보내다 보니 같은 시의 마지막 행이 두 가지로 남았습니다.
+
+            다음 회의부터는 한 부씩 인쇄한 원고에 수정한 곳을 표시하고, 다 함께 소리 내어 읽은 뒤에 최종 원고를 정했습니다. 그렇게 모은 서른 편의 시를 한 권으로 엮었습니다.
+        """.trimIndent()
+        val bookshop = """
+            동네 서점에서 한 달에 한 번 독서 모임을 열었습니다. 모임을 마치고 돌아가는 길에 한 분이 책을 끝까지 읽지 못해 이야기를 꺼내기 어려웠다고 했습니다.
+
+            다음 달부터는 마음에 든 한 문장만 가져오기로 했습니다. 모임에서 나눈 문장들을 작은 책갈피에 옮겨 적고 서점 한쪽에 전시했습니다.
+        """.trimIndent()
+        menu("나란히 쓰기")
+        tap("연필서점 1번 열기")
+        edit("윗칸 답변", poems)
+        edit("아랫칸 답변", bookshop)
+        shot("10-긴 답변 두 편")
+        resize("w844dp-h364dp-land-xhdpi")
+        shot("13-긴 답변 가로")
+
+        // 실제 자판 대신 자판이 열린 뒤 편집기에 남는 높이로 확인한다.
+        resize("w390dp-h270dp-xhdpi")
+        button("열린 문항").assertDoesNotExist()
+        field("윗칸 답변").assertExists()
+        field("아랫칸 답변").assertExists()
+        button("아랫칸 문항").assertIsSelected()
+        shot("11-자판 위의 긴 답변")
+        tap("아랫칸 문항")
+        menu("한 칸으로 쓰기")
+        field("답변").assertExists()
+        assertEquals(listOf(Page.Answer(two.id, first.id)), session().layout.visible)
+        val result = saved()
+        assertEquals(poems, result.getValue(one.id).questions.first().content)
+        assertEquals(bookshop, result.getValue(two.id).questions.single().content)
     }
 }
