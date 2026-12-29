@@ -90,7 +90,7 @@ fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
         val input = rememberTextFieldState(row?.name.orEmpty())
         val focus = remember { FocusRequester() }
         BackHandler { if (!busy) naming = null }
-        Grab { Txt(if (row == null) "지금 글 남기기" else "지난 글 이름", hand(29.0), Modifier.semantics { heading() }) }
+        Grab { Txt(if (row == null) "지금 글 남기기" else "지난 글 이름", hand(25.0), Modifier.semantics { heading() }) }
         Body(Modifier.verticalScroll(rememberScrollState())) {
             Paper(input, "예) 면접 전에 읽을 글", plain(18.0), Modifier.fillMaxWidth().heightIn(min = 52.dp).dashedLine().focusRequester(focus),
                 label = "기록 이름", single = true, input = InputTransformation.maxLengthReject(100), padding = PaddingValues(vertical = 10.dp))
@@ -106,10 +106,8 @@ fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
         LaunchedEffect(target) { focus.requestFocus() }
         return
     }
-    Grab {
-        Txt("지난 글", hand(29.0), Modifier.semantics { heading() })
-        Txt("별표를 누르면 맨 위에 고정돼요.", plain(14.5), color = Crayon.Soft)
-    }
+    Top("지난 글")
+    Txt("별표를 누르면 맨 위에 고정돼요.", plain(14.5), Modifier.padding(start = 26.dp, end = 26.dp, bottom = 6.dp), color = Crayon.Soft)
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(horizontal = 26.dp)) {
         if (problem) item { Link("지난 글 다시 불러오기") { refresh() } }
         val shown = list ?: return@LazyColumn
@@ -146,11 +144,10 @@ fun ColumnScope.PastPage(desk: Desk, pid: String, qid: String) {
             }
         }
     }
-    Acts {
-        if (q.content.isNotBlank()) Btn("지금 글 남기기", enabled = !busy && list != null) {
+    if (q.content.isNotBlank()) Acts {
+        Btn("지금 글 남기기", enabled = !busy && list != null) {
             naming = list?.find { it.content == q.content }?.id.orEmpty()
         }
-        Btn("닫기", R.drawable.btn_blue) { pages.close() }
     }
 }
 

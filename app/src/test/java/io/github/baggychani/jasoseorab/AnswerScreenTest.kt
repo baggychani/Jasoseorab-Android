@@ -54,9 +54,10 @@ class AnswerScreenTest {
     private val two = Project.new("연필서점", "홍보", "2031-01-01", limit, listOf(first.write("책을 알렸습니다.", 2))).archive(1)
 
     private fun tap(text: String) {
-        rule.onNode(hasText(text) and hasClickAction()).performClick()
+        rule.onNode((hasText(text) or hasContentDescription(text)) and hasClickAction()).performClick()
         rule.waitForIdle()
     }
+    private fun menu(text: String) { tap("답변 메뉴"); tap(text) }
 
     private fun button(label: String) = rule.onNode(hasContentDescription(label) and hasClickAction())
     private fun field(label: String) = rule.onNode(hasContentDescription(label) and hasSetTextAction())
@@ -94,7 +95,7 @@ class AnswerScreenTest {
     }
 
     @Test fun `문항을 찾고 두 지원서에 쓰고 자리를 바꿔도 탭과 본문은 따로 남는다`() {
-        tap("나란히")
+        menu("나란히 쓰기")
         edit("지원서 또는 문항 찾기", "연필 2031 1번")
         shot("1-문항 찾기")
         button("연필서점 1번 열기").performClick()
@@ -109,7 +110,7 @@ class AnswerScreenTest {
         rule.waitForIdle()
         assertTrue(session().layout.share > .5f)
         val before = session().layout
-        tap("+ 새 탭")
+        tap("새 탭")
         button("구름출판사 2번 열기").performClick()
         edit("답변", "어릴 때 읽은 책을 다시 만났습니다.")
         shot("3-다른 문항")
@@ -127,7 +128,7 @@ class AnswerScreenTest {
         assertEquals("어릴 때 읽은 책을 다시 만났습니다.", result.getValue(one.id).questions[1].content)
         assertEquals("서점에서 한 달에 한 권을 소개했습니다.", result.getValue(two.id).questions[0].content)
         assertTrue(result.getValue(two.id).isArchived)
-        tap("한 칸")
+        menu("한 칸으로 쓰기")
         tap("닫기")
         assertFalse(session().writing)
         tap("닫기")
@@ -138,12 +139,12 @@ class AnswerScreenTest {
 
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f)
     fun `같은 지원서의 두 칸에서 쓴 뒤 하나를 삭제해도 남은 탭이 다른 답변을 덮지 않는다`() {
-        tap("나란히")
+        menu("나란히 쓰기")
         button("구름출판사 2번 열기").performClick()
         edit("윗칸 답변", "둘이서 편집했습니다.")
         edit("아랫칸 답변", "처음 책을 만났습니다.")
         shot("5-좁은 화면")
-        tap("문항 고치기")
+        menu("문항 고치기")
         tap("이 문항 삭제")
         field("답변").assertExists()
         assertEquals(listOf(Page.Answer(one.id, first.id)), session().layout.items)
@@ -152,7 +153,7 @@ class AnswerScreenTest {
     }
 
     @Test fun `고른 글은 맞은편 커서에 복사하고 원래 글과 양쪽의 되돌리기를 지킨다`() {
-        tap("나란히")
+        menu("나란히 쓰기")
         button("구름출판사 2번 열기").performClick()
         edit("아랫칸 답변", "머리 끝")
         field("아랫칸 답변").performTextInputSelection(TextRange(3))
@@ -199,7 +200,7 @@ class AnswerScreenTest {
 
     @Test
     fun `가로로 돌리면 두 칸을 좌우로 쓰고 위치를 바꿀 수 있다`() {
-        tap("나란히")
+        menu("나란히 쓰기")
         button("구름출판사 2번 열기").performClick()
         rule.waitForIdle()
         rule.runOnUiThread { RuntimeEnvironment.setQualifiers("w840dp-h411dp-land-xhdpi") }
@@ -216,7 +217,7 @@ class AnswerScreenTest {
     }
 
     @Test fun `자판 위에 작은 공간만 남아 있어도 두 문항 모두 고칠 수 있다`() {
-        tap("나란히")
+        menu("나란히 쓰기")
         button("구름출판사 2번 열기").performClick()
         rule.waitForIdle()
         button("두 문항 자리 바꾸기").performTouchInput { swipe(center, center - Offset(0f, 345f), 400) }

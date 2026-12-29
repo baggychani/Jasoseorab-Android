@@ -1,13 +1,16 @@
 package io.github.baggychani.jasoseorab.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,12 +20,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +40,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -43,6 +52,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
@@ -79,12 +89,12 @@ fun Modifier.press(enabled: Boolean = true, label: String? = null, onClick: (Rec
 
 private fun Modifier.focusRing(on: Boolean) = if (!on) this else drawBehind {
     val w = 3.dp.toPx()
-    drawRoundRect(Crayon.Focus, Offset(-w, -w), Size(size.width + 2 * w, size.height + 2 * w), androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()), Stroke(w))
+    drawRoundRect(Crayon.Focus, Offset(-w, -w), Size(size.width + 2 * w, size.height + 2 * w), CornerRadius(10.dp.toPx()), Stroke(w))
 }
 
 @Composable
 fun RowScope.Btn(text: String, @DrawableRes art: Int = R.drawable.btn_cream, enabled: Boolean = true, onClick: () -> Unit) =
-    Box(Modifier.weight(1f, fill = false).widthIn(max = 170.dp).fillMaxWidth().height(54.dp).press(enabled) { onClick() }.art(art).padding(horizontal = 10.dp), Alignment.Center) {
+    Box(Modifier.weight(1f, fill = false).widthIn(max = 170.dp).fillMaxWidth().height(if (LocalNeat.current) 44.dp else 54.dp).press(enabled) { onClick() }.art(art).padding(horizontal = 10.dp), Alignment.Center) {
         FitTxt(text, hand(19.0, 1.1), color = if (art == R.drawable.btn_blue) Crayon.Cream else Crayon.Ink)
     }
 
@@ -107,6 +117,23 @@ fun CopyGlyph(text: String, label: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Glyph(R.drawable.ic_copy, label, modifier, text.isNotBlank()) { context.copy(text) }
 }
+
+/** 점 세 개 아래로 펼치는 짧은 목록. 바깥을 누르거나 뒤로 가면 접힌다. */
+@Composable
+fun BoxScope.Drop(hide: () -> Unit, items: List<Pair<String, () -> Unit>>) {
+    BackHandler { hide() }
+    Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { hide() } })
+    Column(Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 14.dp, bottom = 8.dp).width(176.dp)
+        .shadow(8.dp, RoundedCornerShape(10.dp)).art(R.drawable.card).pointerInput(Unit) { }
+        .verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+        for ((text, run) in items) Box(Modifier.fillMaxWidth().height(46.dp).press { hide(); run() }.padding(horizontal = 18.dp), Alignment.CenterStart) {
+            Txt(text, plain(16.0, 1.3, 600), color = Crayon.Ink, lines = 1)
+        }
+    }
+}
+
+/** 문항을 답변과 구분하는 옅은 바탕 */
+fun Modifier.asked(strong: Boolean = true) = drawBehind { drawRoundRect(Crayon.Blue.copy(alpha = if (strong) .09f else .05f), cornerRadius = CornerRadius(8.dp.toPx())) }
 
 /** 누르면 고르는 창이 뜨는 칸 */
 @Composable
@@ -210,4 +237,4 @@ fun Number(n: Int, modifier: Modifier = Modifier, art: Color = Crayon.Yellow, si
         val at = Offset(line / 2, line / 2)
         val oval = Size(this.size.width - line, this.size.height - line)
         drawOval(art, at, oval); drawOval(Crayon.Ink, at, oval, style = Stroke(line))
-    }, Alignment.Center) { FitTxt("$n", hand(size.value * .58, 1.0), color = if (art == Crayon.Blue) Crayon.Cream else Crayon.Ink) }
+    }, Alignment.Center) { FitTxt("$n", written(size.value * .58, 1.0), color = if (art == Crayon.Blue) Crayon.Cream else Crayon.Ink) }

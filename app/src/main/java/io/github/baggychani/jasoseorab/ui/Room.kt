@@ -203,7 +203,7 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: 
                 .then(if (busy) Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); pages.close() } } else Modifier))
             PageStack(pages, frame.w, frame.h) { PageContent(it, desk, link, update) }
             Ball(pages, frame)
-            Notice(desk, frame)
+            CompositionLocalProvider(LocalNeat provides (pages.top?.neat == true)) { Notice(desk, frame) }
             if (desk.receiving) Box(Modifier.fillMaxSize().pointerInput(Unit) { })
         }
     }

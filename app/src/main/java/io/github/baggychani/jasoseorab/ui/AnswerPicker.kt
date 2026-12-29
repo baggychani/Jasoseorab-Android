@@ -90,7 +90,7 @@ internal fun Project.nameTag(projects: List<Project>): String {
 }
 
 @Composable
-internal fun TabStrip(tabs: AnswerTabs, drag: TabDrag, wide: Boolean, pick: (PickAnswer) -> Unit) {
+internal fun TabStrip(tabs: AnswerTabs, drag: TabDrag, wide: Boolean, add: () -> Unit, menu: () -> Unit) {
     val layout = tabs.layout
     val focus = LocalFocusManager.current
     val strip = rememberLazyListState()
@@ -105,6 +105,7 @@ internal fun TabStrip(tabs: AnswerTabs, drag: TabDrag, wide: Boolean, pick: (Pic
         }
     }
     Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically) {
+        Back()
         LazyRow(Modifier.weight(1f), state = strip, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items(layout.items, key = { it.note()!! }) { tab ->
                 val p = tabs.desk.project(tab.pid) ?: return@items
@@ -126,7 +127,7 @@ internal fun TabStrip(tabs: AnswerTabs, drag: TabDrag, wide: Boolean, pick: (Pic
                     layout.items.size == 1 -> Modifier.width(152.dp)
                     else -> Modifier.fillParentMaxWidth(if (active) .55f else .425f)
                 }
-                Row(width.height(44.dp).art(tag), verticalAlignment = Alignment.CenterVertically) {
+                Row(width.height(40.dp).art(tag), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).fillMaxHeight().place(handle)
                         .semantics { contentDescription = "$title 탭"; selected = active }
                         .pointerInput(tab, wide) {
@@ -157,9 +158,8 @@ internal fun TabStrip(tabs: AnswerTabs, drag: TabDrag, wide: Boolean, pick: (Pic
                 }
             }
         }
-        Link("+ 새 탭", Modifier.padding(start = 5.dp)) { pick(PickAnswer.New) }
-        if (layout.split) Link("한 칸") { focus.clearFocus(); tabs.join() }
-        else Link("나란히") { pick(PickAnswer.Beside) }
+        Glyph(R.drawable.ic_add, "새 탭", onClick = add)
+        Glyph(R.drawable.ic_more, "답변 메뉴", onClick = menu)
     }
 }
 

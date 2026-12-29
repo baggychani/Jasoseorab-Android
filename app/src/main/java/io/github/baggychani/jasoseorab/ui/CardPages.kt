@@ -65,7 +65,7 @@ import java.time.LocalDate
 
 @Composable
 fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Update) = when (val page = sheet.page) {
-    is Page.App -> AppPage(desk, page.id)
+    is Page.App -> AppPage(desk, link, page.id)
     Page.Archive -> ArchivePage(desk, link)
     is Page.AppMenu -> AppMenuPage(desk, link, page.id)
     is Page.Answer -> AnswerPage(desk)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
@@ -87,8 +89,8 @@ sealed interface Page {
     /** 글을 쓰고 고치는 종이. 화면을 가득 채우고, 펼쳐 둔 동안에는 그 밑의 글이 바뀌지 않는다. */
     val edits get() = when (this) { is App, is AppMenu, Archive, Trash, Find, Tools, Drive, PickKind, Update, News, is Choose, is Look -> false; else -> true }
 
-    /** 선을 반듯하게 그리는 종이. 지원서를 읽고 쓰는 동안에는 글만 보이게 한다. */
-    val neat get() = this is App || edits
+    /** 선과 글꼴을 반듯하게 쓰는 종이. 지원서를 읽고 쓰는 동안에는 글만 보이게 한다. */
+    val neat get() = when (this) { is App, is Answer, is Past, is EditQuestion, is AddQuestions, is EditApp, NewApp -> true; else -> false }
 
     /** 앱이 뒤에서 꺼졌다 다시 열려도 쓰던 자리로 돌아오게 적어 두는 글. 잠깐 여는 종이는 적지 않는다. */
     fun note(): String? = when (this) {
@@ -117,7 +119,7 @@ sealed interface Page {
 
 /** 화면 위로 뽑아 놓은 종이 한 장. t가 0이면 뽑힌 자리에 있고 1이면 다 펼쳐진 것이다. */
 @Stable
-class Sheet(val page: Page, val origin: Rect?, shown: Boolean) {
+class Sheet(val page: Page, val origin: Rect?, shown: Boolean, val neat: Boolean = page.neat) {
     val t = Animatable(if (shown) 1f else 0f)
     var pull by mutableFloatStateOf(0f)
     var leaving by mutableStateOf(false)
@@ -145,7 +147,8 @@ class Pages(private val scope: CoroutineScope) {
     fun open(page: Page, origin: Rect? = null) {
         if (top?.page == page || locked()) return
         focus.clearFocus()
-        val sheet = Sheet(page, origin?.takeIf { it.width > 1 && it.height > 1 }, shown = calm)
+        // 반듯한 종이 위에 겹쳐 펼치는 것도 같은 모양으로 둔다.
+        val sheet = Sheet(page, origin?.takeIf { it.width > 1 && it.height > 1 }, shown = calm, neat = page.neat || top?.neat == true)
         stack += sheet
         if (!calm) scope.launch { sheet.t.animateTo(1f, if (page.edits) tween(420, easing = CubicBezierEasing(.3f, 0f, .1f, 1f)) else tween(340, easing = CubicBezierEasing(.2f, 1.15f, .4f, 1f))) }
     }
@@ -243,7 +246,7 @@ private fun GraphicsLayerScope.pose(s: Sheet, h: Float) {
 @Composable
 fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable ColumnScope.(Sheet) -> Unit) {
     pages.focus = LocalFocusManager.current
-    for ((i, sheet) in pages.stack.withIndex()) key(sheet) { CompositionLocalProvider(LocalNeat provides sheet.page.neat) {
+    for ((i, sheet) in pages.stack.withIndex()) key(sheet) { CompositionLocalProvider(LocalNeat provides sheet.neat) {
         val above = pages.stack.drop(i + 1)
         val covered = above.any { !it.leaving }
         val margins = Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))
@@ -301,7 +304,7 @@ private val Page.title get() = when (this) {
 
 /** 종이의 윗부분. 여기를 잡고 내리면 도로 들어간다. */
 @Composable
-fun Grab(content: @Composable ColumnScope.() -> Unit) {
+fun Grab(padding: PaddingValues = PaddingValues(start = 26.dp, end = 26.dp, top = 24.dp, bottom = 12.dp), content: @Composable ColumnScope.() -> Unit) {
     val sheet = LocalSheet.current
     val pages = LocalPages.current
     Column(Modifier.fillMaxWidth().pointerInput(sheet) {
@@ -309,7 +312,24 @@ fun Grab(content: @Composable ColumnScope.() -> Unit) {
             onDragEnd = { if (sheet.pull > 90.dp.toPx()) pages.close(sheet) else pages.settle(sheet) },
             onDragCancel = { pages.settle(sheet) },
         ) { change, dy -> change.consume(); sheet.pull = (sheet.pull + dy).coerceAtLeast(0f) }
-    }.padding(start = 26.dp, end = 26.dp, top = 24.dp, bottom = 12.dp), content = content)
+    }.padding(padding), content = content)
+}
+
+/** 지원서 안의 종이 맨 윗줄. 왼쪽 화살표로 닫고, 나머지는 모두 글에 내준다. */
+@Composable
+fun Top(title: String, trailing: @Composable () -> Unit = {}) = Grab(PaddingValues(start = 14.dp, end = 26.dp, top = 8.dp, bottom = 4.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Back()
+        Txt(title, hand(25.0), Modifier.weight(1f).semantics { heading() }, lines = 1)
+        trailing()
+    }
+}
+
+@Composable
+fun Back() {
+    val pages = LocalPages.current
+    val sheet = LocalSheet.current
+    Glyph(R.drawable.ic_back, "닫기") { pages.close(sheet) }
 }
 
 @Composable
@@ -318,4 +338,4 @@ fun ColumnScope.Body(modifier: Modifier = Modifier, content: @Composable ColumnS
 /** 종이 맨 아래의 버튼들 */
 @Composable
 fun Acts(content: @Composable RowScope.() -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), content = content)
+    Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = if (LocalNeat.current) 12.dp else 22.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), content = content)

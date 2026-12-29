@@ -32,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -48,6 +47,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -80,6 +80,7 @@ fun ColumnScope.AnswerPage(desk: Desk) {
     val q = p.question(current.qid) ?: return
     val draft = tabs.editor(current) ?: return
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
     val requests = remember { mutableMapOf<Page.Answer, FocusRequester>() }
     fun request(tab: Page.Answer) = requests.getOrPut(tab) { FocusRequester() }
     var picker by rememberSaveable { mutableStateOf<PickAnswer?>(null) }
@@ -131,13 +132,12 @@ fun ColumnScope.AnswerPage(desk: Desk) {
         val tiny = maxHeight < if (layout.split && !wide) 278.dp else 215.dp
         val drag = remember { TabDrag() }
         var headed by remember { mutableStateOf(false) }
+        var menu by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
-            val top: @Composable ColumnScope.() -> Unit = {
-                if (!tiny) TabStrip(tabs, drag, wide, ::pick)
-                if (!layout.split && !tiny) SingleHeading(p, q, tabs, typing, short)
+            if (!tiny) Grab(PaddingValues(start = 8.dp, end = 8.dp, top = if (short || typing) 0.dp else 6.dp)) {
+                TabStrip(tabs, drag, wide, { pick(PickAnswer.New) }) { menu = true }
+                if (!layout.split) SingleHeading(p, q, tabs, typing, short)
             }
-            if (short || typing) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), content = top)
-            else Grab(content = top)
 
             Box(Modifier.weight(1f).fillMaxWidth().place(drag.body)) {
                 if (layout.split) {
@@ -147,8 +147,14 @@ fun ColumnScope.AnswerPage(desk: Desk) {
                 }
                 DropHint(drag, wide)
             }
-            if (!tiny) AnswerTools(tabs, draft, p, q, typing, short, wide, layout.split && headed, ::request)
+            if (!tiny) AnswerTools(tabs, draft, p, q, typing, wide, layout.split && headed, ::request)
         }
+        if (menu && !tiny) Drop({ menu = false }, buildList {
+            if (layout.split) add("한 칸으로 쓰기" to { focus.clearFocus(); tabs.join() }) else add("나란히 쓰기" to { pick(PickAnswer.Beside) })
+            add("지난 글" to { tabs.flush(); pages.open(Page.Past(p.id, q.id)) })
+            if (draft.field.text.isNotBlank()) add("답변 복사" to { context.copy(draft.field.text.toString()) })
+            add("문항 고치기" to { tabs.flush(); pages.open(Page.EditQuestion(p.id, q.id)) })
+        })
     }
 }
 
@@ -163,7 +169,7 @@ private fun SingleHeading(p: Project, q: Question, tabs: AnswerTabs, typing: Boo
         LaunchedEffect(at, scroll.maxValue) {
             scroll.scrollTo(with(density) { ((at - 3).coerceAtLeast(0) * 44).dp.roundToPx() })
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             p.questions.forEachIndexed { i, other ->
                 val chosen = other.id == q.id
                 Box(Modifier.semantics { contentDescription = "${i + 1}번 문항으로"; selected = chosen }
@@ -175,12 +181,14 @@ private fun SingleHeading(p: Project, q: Question, tabs: AnswerTabs, typing: Boo
         }
     }
     val compact = typing || short
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (p.isArchived) Tag("보관 중", Modifier.padding(end = 6.dp), art = R.drawable.tag_blue)
-        Txt(titleOf(q, at), hand(if (compact) 18.0 else 23.0), Modifier.weight(1f).semantics { heading() }, lines = if (compact) 1 else 3)
-    }
-    if (q.prompt.isNotBlank() && !compact) {
-        Txt(q.prompt, plain(14.5, 1.5), Modifier.press(label = if (whole) "질문 접기" else "질문 펼치기") { whole = !whole }, color = Crayon.Soft, lines = if (whole) 6 else 2)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp).asked().padding(horizontal = 12.dp, vertical = if (compact) 5.dp else 9.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (p.isArchived) Tag("보관 중", Modifier.padding(end = 6.dp), art = R.drawable.tag_blue)
+            Txt(titleOf(q, at), hand(if (compact) 18.0 else 20.0, 1.35), Modifier.weight(1f).semantics { heading() }, lines = if (compact) 1 else 3)
+        }
+        if (q.prompt.isNotBlank() && !compact) {
+            Txt(q.prompt, plain(14.5, 1.5), Modifier.padding(top = 2.dp).press(label = if (whole) "질문 접기" else "질문 펼치기") { whole = !whole }, color = Crayon.Soft, lines = if (whole) 6 else 2)
+        }
     }
 }
 
@@ -193,7 +201,7 @@ private fun AnswerField(tabs: AnswerTabs, draft: AnswerDraft, request: FocusRequ
             draft.focused = focus.isFocused
             if (focus.isFocused && draft.tab != tabs.layout.active) tabs.open(draft.tab)
         },
-        label = label, padding = PaddingValues(start = pad, end = pad, bottom = if (split) 4.dp else 12.dp),
+        label = label, padding = PaddingValues(start = pad, end = pad, top = if (split) 6.dp else 10.dp, bottom = if (split) 4.dp else 12.dp),
         scroll = draft.scroll,
     )
 }
@@ -221,7 +229,7 @@ private fun SplitAnswers(tabs: AnswerTabs, wide: Boolean, tiny: Boolean, divider
                 val label = listOfNotNull("보관 중".takeIf { p.isArchived }, p.nameTag(opened), "${num}번", q.title.takeIf { it.isNotBlank() }).joinToString(" · ")
                 if (showHeading) Row(Modifier.fillMaxWidth().semantics { selected = active }
                     .press(label = "${side}에서 쓰기") { tabs.open(tab); request(tab).requestFocus() }
-                    .padding(horizontal = 16.dp, vertical = if (compact) 1.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .padding(horizontal = 6.dp).asked(active).padding(horizontal = 10.dp, vertical = if (compact) 1.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (active) Txt("✎ ", plain(15.0, 1.15), color = Crayon.Blue)
                     Txt(label, hand(if (compact) 15.0 else 18.0), Modifier.weight(1f).semantics { heading() }, color = if (active) Crayon.Blue else Crayon.Soft, lines = 1)
                     val limit = p.limitOf(q)
@@ -308,42 +316,28 @@ private fun CopySelection(tabs: AnswerTabs, draft: AnswerDraft, wide: Boolean, r
     } else Link(label) { copy() }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+/** 답변 아래의 얇은 한 줄. 나머지 도구는 위의 점 세 개에 모아 글 쓸 자리를 넓힌다. */
 @Composable
-private fun AnswerTools(tabs: AnswerTabs, draft: AnswerDraft, p: Project, q: Question, typing: Boolean, short: Boolean, wide: Boolean, counted: Boolean, request: (Page.Answer) -> FocusRequester) {
-    val pages = LocalPages.current
+private fun AnswerTools(tabs: AnswerTabs, draft: AnswerDraft, p: Project, q: Question, typing: Boolean, wide: Boolean, counted: Boolean, request: (Page.Answer) -> FocusRequester) {
     val focus = LocalFocusManager.current
     val limit = p.limitOf(q)
     val field = draft.field
     val text = field.text.toString()
     val over = limit.isOver(text)
-    val tools: @Composable () -> Unit = {
-        Link("지난 글") { tabs.flush(); pages.open(Page.Past(p.id, q.id)) }
-        CopyGlyph(text, "답변 복사")
-        Link("문항 고치기") { tabs.flush(); pages.open(Page.EditQuestion(p.id, q.id)) }
-    }
-    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 26.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         if (tabs.layout.split && !field.selection.collapsed) {
             Row(Modifier.weight(1f)) { CopySelection(tabs, draft, wide, request) }
-        } else Column(Modifier.weight(1f)) {
+        } else {
             // 나란히 쓸 때는 칸마다 제목 옆에 글자 수가 있다.
-            if (!counted) Txt(limit.progress(text), hand(19.0), color = if (over) Crayon.Over else Crayon.Ink, lines = 1)
-            if (over) Txt("${format(limit.measure(text) - limit.max)}${limit.suffix} 넘쳤어요", plain(13.5, 1.3, 700), color = Crayon.Over, lines = 1)
-            else if (!counted && limit.unit == LimitUnit.CharsNoSpace) Txt("공백 제외", plain(13.5, 1.3), color = Crayon.Soft, lines = 1)
+            val words = listOfNotNull(
+                limit.progress(text).takeIf { !counted },
+                if (over) "${format(limit.measure(text) - limit.max)}${limit.suffix} 넘쳤어요"
+                else "공백 제외".takeIf { !counted && limit.unit == LimitUnit.CharsNoSpace },
+            )
+            Txt(words.joinToString(" · "), plain(14.5, 1.3, 700), Modifier.weight(1f), color = if (over) Crayon.Over else Crayon.Soft, lines = 1)
         }
-        Link("되돌리기", enabled = draft.canUndo) { draft.undo(tabs.desk) }
-        Link("다시", enabled = draft.canRedo) { draft.redo(tabs.desk) }
+        Glyph(R.drawable.ic_undo, "되돌리기", enabled = draft.canUndo) { draft.undo(tabs.desk) }
+        Glyph(R.drawable.ic_redo, "다시", enabled = draft.canRedo) { draft.redo(tabs.desk) }
         if (typing) Link("완료") { focus.clearFocus() }
-        else if (short && wide) {
-            tools()
-            Link("닫기") { pages.close() }
-        }
-    }
-    if (!typing && (!short || !wide)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.SpaceBetween) {
-            tools()
-            if (short) Link("닫기") { pages.close() }
-        }
-        if (!short) Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
     }
 }

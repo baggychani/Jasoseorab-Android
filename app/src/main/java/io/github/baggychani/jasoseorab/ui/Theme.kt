@@ -53,8 +53,12 @@ val Pretendard = FontFamily(listOf(500, 600, 700).map {
 /** 지금 놓인 종이 위에 쓰는 색 */
 val LocalInk = compositionLocalOf { Crayon.Ink }
 
-/** 손글씨 제목 */
-fun hand(size: Double, line: Double = 1.25) = TextStyle(fontFamily = Heejoy, fontWeight = FontWeight.SemiBold, fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Heading)
+/** 제목과 버튼. 지원서 안에서는 본문과 같은 반듯한 글꼴을 굵게 쓰고, 나머지는 손글씨로 쓴다. */
+@Composable
+fun hand(size: Double, line: Double = 1.25) = if (LocalNeat.current) plain(size * .86, line, 700) else written(size, line)
+
+/** 손글씨. 지원서 안에서는 문항 번호의 동그라미에만 쓴다. */
+fun written(size: Double, line: Double = 1.25) = TextStyle(fontFamily = Heejoy, fontWeight = FontWeight.SemiBold, fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Heading)
 
 /** 읽고 쓰는 글. 작은 글씨는 색연필 종이 위에서 흐려 보이지 않게 굵게 쓴다. */
 fun plain(size: Double, line: Double = 1.6, weight: Int = if (size < 15) 600 else 500) = TextStyle(fontFamily = Pretendard, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Paragraph)

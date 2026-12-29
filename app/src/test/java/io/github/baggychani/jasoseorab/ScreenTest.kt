@@ -80,7 +80,7 @@ class ScreenTest {
         tap("나중에")
     }
 
-    private fun tap(text: String): SemanticsNodeInteraction = rule.onNode(hasText(text) and hasClickAction()).also { it.performClick(); rule.waitForIdle() }
+    private fun tap(text: String): SemanticsNodeInteraction = rule.onNode((hasText(text) or hasContentDescription(text)) and hasClickAction()).also { it.performClick(); rule.waitForIdle() }
     /** 첫 답변을 누른다. 글씨 버튼 없이 답변 자체가 버튼이다. */
     private fun answer() { rule.onAllNodes(SemanticsMatcher("답변 쓰기") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "답변 쓰기" })[0].performClick(); rule.waitForIdle() }
     private fun picture(name: String) { rule.onNode(hasContentDescription(name) and hasClickAction()).performClick(); rule.waitForIdle() }
@@ -113,7 +113,7 @@ class ScreenTest {
         // 다 지웠다가 지난 글에서 되살린다.
         field("답변").performTextReplacement("")
         saved()
-        rule.onNodeWithText("지난 글").performClick()
+        tap("답변 메뉴"); tap("지난 글")
         rule.waitUntil(5_000) { rule.onAllNodesWithText("구름을 빵으로 굽고 싶습니다.").fetchSemanticsNodes().isNotEmpty() }
         rule.onAllNodesWithText("구름을 빵으로 굽고 싶습니다.").onLast().performClick()
         shot("06-지난 글")
@@ -136,7 +136,7 @@ class ScreenTest {
         rule.runOnUiThread { app.desk.addSamples() }
         saved()
         tap("마감 D-3")
-        rule.onNodeWithContentDescription("정보 고치기").assertExists()
+        rule.onNodeWithContentDescription("지원서 메뉴").assertExists()
         answer()
         field("답변").performTextReplacement("서랍장에서 바로 이어 쓸 글")
         back()
@@ -196,7 +196,7 @@ class ScreenTest {
         assertEquals(layout.open(a), session().layout)
         rule.runOnUiThread { app.bell.opening = p.id }
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("정보 고치기").assertExists()
+        rule.onNodeWithContentDescription("지원서 메뉴").assertExists()
         field("윗칸 답변").assertDoesNotExist()
     }
 
@@ -206,7 +206,7 @@ class ScreenTest {
         tap("지원서")
         tap("달팽이문고")
         answer()
-        tap("지난 글")
+        tap("답변 메뉴"); tap("지난 글")
         rule.waitUntil(5_000) { rule.onAllNodesWithText("지금 글", substring = true).fetchSemanticsNodes().isNotEmpty() }
         tap("지금 글 남기기")
         field("기록 이름").performTextReplacement("제출 전 확인")
@@ -277,7 +277,7 @@ class ScreenTest {
         shot("$prefix-3-지원서")
         answer()
         shot("$prefix-4-답변")
-        rule.onNodeWithText("문항 고치기").performClick()
+        tap("답변 메뉴"); tap("문항 고치기")
         shot("$prefix-5-문항")
         repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
         tap("서랍 닫기")
@@ -396,7 +396,7 @@ class ScreenTest {
         assertEquals("구름빵집, 3일 뒤 마감이에요", note.extras.getString("android.title"))
         rule.runOnUiThread { app.bell.opening = shadowOf(note.contentIntent).savedIntent.getStringExtra(Bell.OPEN) }
         rule.waitForIdle(); rule.onNodeWithText("이 지원서 버리기").assertExists()
-        picture("정보 고치기"); shot("25-마감 알림 줄")
+        picture("지원서 메뉴"); tap("정보 고치기"); shot("25-마감 알림 줄")
     }
 
     private class FakeLogin(val drive: FakeDrive) : Login {
@@ -419,13 +419,13 @@ class ScreenTest {
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         // 뒤의 서랍은 보이지도, 읽히지도 않는다.
-        rule.onNodeWithContentDescription("정보 고치기").assertDoesNotExist()
+        rule.onNodeWithContentDescription("지원서 메뉴").assertDoesNotExist()
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         frames("물러나기", 96, 200)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("정보 고치기").assertExists()
+        rule.onNodeWithContentDescription("지원서 메뉴").assertExists()
         tap("닫기"); tap("서랍 닫기"); tap("소재 창고")
         rule.mainClock.autoAdvance = false
         rule.onNodeWithText("새 소재 쓰기").performClick()

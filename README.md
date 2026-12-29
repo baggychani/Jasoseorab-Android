@@ -99,4 +99,4 @@ Android Studio로 설치한 앱은 ‘자소서랍 개발판’이고 아이콘 
 
 ## 글꼴
 
-제목과 버튼에는 히조이체를, 본문에는 Pretendard를 쓴다. 두 글꼴 모두 SIL Open Font License 1.1을 따르고, 전문은 `app/src/main/assets/licenses`에 있다.
+홈과 서랍, 보관함의 제목과 버튼에는 히조이체를, 본문과 지원서 안의 모든 글씨에는 Pretendard를 쓴다. 히조이체는 줄표(-, –)와 가운뎃점(·)이 숫자와 한글의 가운데 높이에 오도록 고쳐 쓴다. 두 글꼴 모두 SIL Open Font License 1.1을 따르고, 전문은 `app/src/main/assets/licenses`에 있다.
