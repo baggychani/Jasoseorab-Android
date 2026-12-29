@@ -58,6 +58,13 @@ internal data class AnswerLayout(
         return copy(items = all, pair = sides)
     }
 
+    /** 목록에서 고르면 보고 있던 반대편은 그대로 둔다. 새 탭으로 열 때는 기존 쌍을 잠시 접는다. */
+    fun select(tab: Page.Answer): AnswerLayout {
+        if (!split || tab in pair) return open(tab)
+        val next = open(tab)
+        return next.copy(pair = pair.map { if (it == active) tab else it })
+    }
+
     fun drop(tab: Page.Answer, side: Int): AnswerLayout {
         if (tab !in items || active == null || side !in 0..1) return this
         if (split && tab in pair) return if (pair[side] == tab) this else copy(pair = pair.reversed())
@@ -262,6 +269,13 @@ internal class AnswerTabs(val desk: Desk, private val prefs: SharedPreferences, 
         if (!exists(tab)) return
         flush()
         layout = layout.open(tab, beside)
+        save()
+    }
+
+    fun select(tab: Page.Answer) {
+        if (!exists(tab)) return
+        flush()
+        layout = layout.select(tab)
         save()
     }
 

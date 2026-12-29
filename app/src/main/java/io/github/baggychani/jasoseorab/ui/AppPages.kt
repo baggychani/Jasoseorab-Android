@@ -7,10 +7,12 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -41,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.baggychani.jasoseorab.Desk
+import io.github.baggychani.jasoseorab.PcLink
 import io.github.baggychani.jasoseorab.R
 import io.github.baggychani.jasoseorab.Toast
 import io.github.baggychani.jasoseorab.core.Deadline
@@ -59,54 +62,65 @@ internal fun titleOf(q: Question, i: Int) = q.title.ifBlank { "${i + 1}번 문�
 
 // ---------- 지원서 한 장 ----------
 @Composable
-fun ColumnScope.AppPage(desk: Desk, id: String) {
+fun ColumnScope.AppPage(desk: Desk, link: PcLink, id: String) {
     val pages = LocalPages.current
     val context = LocalContext.current
     val p = desk.project(id) ?: return Gone()
-    Grab {
-        // 이름과 마감을 누르면 바로 고친다. 연필은 고칠 수 있다는 표시다.
-        val top = remember { Place() }
-        Column(Modifier.fillMaxWidth().place(top).press(label = "정보 고치기") { pages.open(Page.EditApp(id), top.rect) }) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-                Txt(p.name, hand(29.0), Modifier.weight(1f).semantics { heading() }, lines = 2)
-                DueTag(p)
-                Glyph(R.drawable.ic_edit, "정보 고치기") { pages.open(Page.EditApp(id), top.rect) }
-            }
-            // 마감이 없거나, 이미 낸 지원서의 지난 마감은 적지 않는다.
-            val over = p.status.isSubmitted && (Deadline.daysLeft(p.deadline, today()) ?: 0) < 0
-            val due = if (over) "" else Deadline.describe(p.deadline).let { if (it.isEmpty()) "" else "$it 마감" }
-            val pin = if (p.pinned && !p.isArchived) "고정" else ""
-            val info = listOf(pin, p.role, due).filter(String::isNotBlank).joinToString(" · ")
-            if (info.isNotEmpty()) Txt(info, plain(15.0, 1.5), lines = 2)
-        }
-    }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 6.dp, bottom = 20.dp)) {
-        itemsIndexed(p.questions, key = { _, q -> q.id }) { i, q ->
-            Column(Modifier.padding(bottom = 20.dp).press(label = "답변 쓰기") { pages.open(Page.Answer(id, q.id), it) }) {
-                Row(Modifier.padding(bottom = 9.dp), Arrangement.spacedBy(10.dp)) {
-                    Number(i + 1, art = if (i % 2 == 0) Crayon.Yellow else Crayon.Blue)
-                    Txt(titleOf(q, i), hand(19.0), Modifier.weight(1f))
+    val top = remember { Place() }
+    var menu by remember { mutableStateOf(false) }
+    fun edit() = pages.open(Page.EditApp(id), top.rect)
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+        Column(Modifier.fillMaxSize()) {
+            Grab(PaddingValues(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Back()
+                    // 이름과 마감을 누르면 바로 고친다.
+                    Txt(p.name, hand(26.0), Modifier.weight(1f).place(top).press(label = "정보 고치기") { edit() }.semantics { heading() }, lines = 2)
+                    DueTag(p, Modifier.padding(start = 6.dp))
+                    Glyph(R.drawable.ic_more, "지원서 메뉴") { menu = true }
                 }
-                if (q.isEmpty) Txt("눌러서 쓰기", plain(15.0), color = Crayon.Faint) else Txt(q.content, plain(16.0, 1.75))
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    val limit = p.limitOf(q)
-                    val state = if (q.isEmpty) limit.describe() else limit.progress(q.content)
-                    Txt(state, plain(14.0), Modifier.weight(1f), color = if (limit.isOver(q.content)) Crayon.Over else Crayon.Soft, lines = 1)
-                    if (!q.isEmpty) CopyGlyph(q.content, "답변 복사")
+                // 마감이 없거나, 이미 낸 지원서의 지난 마감은 적지 않는다.
+                val over = p.status.isSubmitted && (Deadline.daysLeft(p.deadline, today()) ?: 0) < 0
+                val due = if (over) "" else Deadline.describe(p.deadline).let { if (it.isEmpty()) "" else "$it 마감" }
+                val pin = if (p.pinned && !p.isArchived) "고정" else ""
+                val info = listOf(pin, p.role, due).filter(String::isNotBlank).joinToString(" · ")
+                if (info.isNotEmpty()) Txt(info, plain(14.5, 1.4), Modifier.fillMaxWidth().press(label = "정보 고치기") { edit() }.padding(start = 12.dp, end = 14.dp), color = Crayon.Soft, lines = 2)
+            }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 16.dp)) {
+                itemsIndexed(p.questions, key = { _, q -> q.id }) { i, q ->
+                    // 답변과 다음 문항 사이는 문항과 제 답변 사이보다 넓다.
+                    Column(Modifier.padding(top = 6.dp, bottom = 50.dp).press(label = "답변 쓰기") { pages.open(Page.Answer(id, q.id), it) }) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp)) {
+                            Number(i + 1, art = if (i % 2 == 0) Crayon.Yellow else Crayon.Blue)
+                            Txt(titleOf(q, i), hand(19.0, 1.4), Modifier.weight(1f).padding(top = 1.dp))
+                        }
+                        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = AskGap)) {
+                            if (q.isEmpty) Txt("눌러서 쓰기", plain(15.0), color = Crayon.Faint) else Txt(q.content, plain(16.0, 1.75))
+                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                val limit = p.limitOf(q)
+                                val state = if (q.isEmpty) limit.describe() else limit.progress(q.content)
+                                Txt(state, plain(14.0), Modifier.weight(1f), color = if (limit.isOver(q.content)) Crayon.Over else Crayon.Soft, lines = 1)
+                                if (!q.isEmpty) CopyGlyph(q.content, "답변 복사")
+                            }
+                        }
+                    }
+                }
+                item(key = "send") {
+                    Column(Modifier.padding(horizontal = 8.dp)) {
+                        Link("+ 문항 추가") { pages.open(Page.AddQuestions(id)) }
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween) {
+                            Link("파일로 내보내기") { context.shareProject(p) }
+                            Link("이 지원서 버리기", color = Crayon.Over) { pages.toss { desk.toss(TrashKind.Project, id) } }
+                        }
+                    }
                 }
             }
         }
-        item(key = "send") {
-            Link("+ 문항 추가") { pages.open(Page.AddQuestions(id)) }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween) {
-                Link("파일로 내보내기") { context.shareProject(p) }
-                Link("이 지원서 버리기", color = Crayon.Over) { pages.toss { desk.toss(TrashKind.Project, id) } }
-            }
-        }
-    }
-    Acts {
-        Btn("지원서 메뉴") { pages.open(Page.AppMenu(id)) }
-        Btn("닫기", R.drawable.btn_blue) { pages.close() }
+        if (menu) Drop({ menu = false }, buildList {
+            add("정보 고치기" to { edit() })
+            if (!p.isArchived) add((if (p.pinned) "고정 풀기" else "맨 위에 고정") to { pinProject(desk, link, p) })
+            add((if (p.isArchived) "보관 해제" else "보관하기") to { moveProject(desk, link, p) })
+        })
     }
 }
 
@@ -128,7 +142,7 @@ fun ColumnScope.EditQuestionPage(desk: Desk, pid: String, qid: String) {
     val prompt = rememberTextFieldState(q.prompt)
     fun now() = desk.project(pid)?.question(qid)
     OnEdit(title, prompt) { now()?.let { desk.put(pid, it.edit(title = title.text.toString(), prompt = prompt.text.toString())) } }
-    Grab { Txt("문항 고치기", hand(29.0), Modifier.semantics { heading() }) }
+    Top("문항 고치기")
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
         Line("문항") { Paper(title, "예) 지원 동기", plain(16.0, 1.5), Modifier.fillMaxWidth()) }
         Line("질문 원문") { Paper(prompt, "공고에 적힌 질문", plain(16.0, 1.6), Modifier.fillMaxWidth()) }
@@ -141,7 +155,6 @@ fun ColumnScope.EditQuestionPage(desk: Desk, pid: String, qid: String) {
             }
         }
     }
-    Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }
 
 /** 분량 기준. 고른 즉시 반영된다. */
@@ -167,7 +180,7 @@ fun ColumnScope.AddQuestionsPage(desk: Desk, pid: String) {
     val pages = LocalPages.current
     val p = desk.project(pid) ?: return Gone()
     val text = rememberTextFieldState()
-    Grab { Txt("문항 추가", hand(29.0), Modifier.semantics { heading() }) }
+    Top("문항 추가")
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) { QuestionPaste(text, p.defaultLimit) }
     val found = read(text.text.toString(), p.defaultLimit)
     Acts {
@@ -204,7 +217,7 @@ fun ColumnScope.NewAppPage(desk: Desk) {
     var limit by remember { mutableStateOf(Limit(LimitUnit.Chars, max = 700)) }
     val sheet = LocalSheet.current
     val first = remember { FocusRequester() }
-    Grab { Txt("새 지원서", hand(29.0), Modifier.semantics { heading() }) }
+    Top("새 지원서")
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
         Line("회사 · 기관") { Paper(name, "어디에 지원하나요?", plain(17.0, 1.4, 600), Modifier.fillMaxWidth().focusRequester(first), single = true) }
         Line("직무") { Paper(role, "예) 콘텐츠 기획", plain(16.0, 1.4), Modifier.fillMaxWidth(), single = true) }
@@ -232,12 +245,7 @@ fun ColumnScope.EditAppPage(desk: Desk, id: String) {
     val p = desk.project(id) ?: return Gone()
     val name = rememberTextFieldState(p.title); val role = rememberTextFieldState(p.role); val url = rememberTextFieldState(p.url)
     OnEdit(name, role, url) { desk.project(id)?.let { desk.put(it.edit(name = name.text.toString(), role = role.text.toString(), url = url.text.toString().trim())) } }
-    Grab {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Txt("지원 정보", hand(29.0), Modifier.semantics { heading() })
-            if (p.isArchived) Tag("보관 중", art = R.drawable.tag_blue)
-        }
-    }
+    Top("지원 정보") { if (p.isArchived) Tag("보관 중", art = R.drawable.tag_blue) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
         Line("회사 · 기관") { Paper(name, "이름 없는 지원서", plain(17.0, 1.4, 600), Modifier.fillMaxWidth(), single = true) }
         Line("직무") { Paper(role, "예) 콘텐츠 기획", plain(16.0, 1.4), Modifier.fillMaxWidth(), single = true) }
@@ -248,7 +256,6 @@ fun ColumnScope.EditAppPage(desk: Desk, id: String) {
         LimitEditor(p.defaultLimit) { l -> desk.project(id)?.let { desk.put(it.edit(limit = l)) } }
         Txt("새로 추가하는 문항에 쓰는 기준이에요. 이미 있는 문항은 바뀌지 않아요.", plain(14.0), Modifier.padding(top = 6.dp, bottom = 16.dp), color = Crayon.Soft)
     }
-    Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }
 
 @Composable

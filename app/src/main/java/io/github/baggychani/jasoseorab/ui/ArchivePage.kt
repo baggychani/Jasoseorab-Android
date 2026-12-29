@@ -49,11 +49,19 @@ fun AppMenuButton(p: Project, enabled: Boolean, modifier: Modifier = Modifier) {
 }
 
 /** 메뉴를 연 사이에 PC에서 들어온 다른 칸의 값은 그대로 둔다. */
-private fun moveProject(desk: Desk, link: PcLink, shown: Project) {
+internal fun moveProject(desk: Desk, link: PcLink, shown: Project) {
     val now = desk.project(shown.id) ?: return
     if (desk.receiving || now.archivedAt != shown.archivedAt) return
     desk.put(now.archive(if (now.isArchived) null else System.currentTimeMillis()))
     desk.toast = Toast(if (now.isArchived) "지원서 서랍에 다시 넣었어요" else "보관함에 넣었어요")
+    link.nudge()
+}
+
+internal fun pinProject(desk: Desk, link: PcLink, shown: Project) {
+    val now = desk.project(shown.id) ?: return
+    if (desk.receiving || now.isArchived || now.pinned != shown.pinned) return
+    desk.put(now.pin(!now.pinned))
+    desk.toast = Toast(if (now.pinned) "고정을 풀었어요" else "서랍 맨 위에 고정했어요")
     link.nudge()
 }
 
@@ -74,11 +82,7 @@ fun ColumnScope.AppMenuPage(desk: Desk, link: PcLink, id: String) {
         }
         if (!p.isArchived) {
             Link(if (p.pinned) "고정 풀기" else "맨 위에 고정", Modifier.fillMaxWidth().dashedLine(), enabled = ready) {
-                val now = desk.project(id) ?: return@Link
-                if (desk.receiving || now.isArchived || now.pinned != p.pinned) return@Link
-                desk.put(now.pin(!now.pinned))
-                desk.toast = Toast(if (now.pinned) "고정을 풀었어요" else "서랍 맨 위에 고정했어요")
-                link.nudge()
+                pinProject(desk, link, p)
                 pages.close(sheet)
             }
         }

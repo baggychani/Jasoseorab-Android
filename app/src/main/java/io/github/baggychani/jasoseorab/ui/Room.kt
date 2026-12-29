@@ -203,7 +203,7 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: 
                 .then(if (busy) Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); pages.close() } } else Modifier))
             PageStack(pages, frame.w, frame.h) { PageContent(it, desk, link, update) }
             Ball(pages, frame)
-            Notice(desk, frame)
+            CompositionLocalProvider(LocalNeat provides (pages.top?.neat == true)) { Notice(desk, frame) }
             if (desk.receiving) Box(Modifier.fillMaxSize().pointerInput(Unit) { })
         }
     }
@@ -294,10 +294,13 @@ private fun HomeActions(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enab
         val right = Modifier.weight(1f)
         when {
             near != null -> {
-                val date = requireNotNull(Deadline.date(near.deadline))
                 val day = Deadline.label(requireNotNull(Deadline.daysLeft(near.deadline, today)))
-                val whenDue = "${date.monthValue}월 ${date.dayOfMonth}일 ${Deadline.time(near.deadline)}".trimEnd()
-                HomeAction("마감 $day", near.name, whenDue, right.press(enabled) { pages.open(Page.App(near.id), it) })
+                val words = Deadline.describe(near.deadline).split(' ')
+                val date = words.take(2).joinToString(" ")
+                // 왼쪽과 같은 지원서면 이름을 또 적지 않고 날짜를 크게 보여 준다.
+                val same = near.id == last?.first?.id
+                HomeAction("마감 $day", if (same) date else near.name, if (same) words.drop(2).joinToString(" ") else "$date ${Deadline.time(near.deadline)}".trimEnd(),
+                    right.press(enabled, label = "${near.name} 열기") { pages.open(Page.App(near.id), it) })
             }
             archived > 0 -> HomeAction("보관함", "보관한 지원서 ${archived}곳", "", right.press(enabled) { pages.open(Page.Archive, it) })
             all.isEmpty() && !link.linked -> HomeAction("PC에서 가져오기", "구글 드라이브 연동", "", right.press(enabled) { pages.open(Page.Drive, it) })
@@ -309,7 +312,7 @@ private fun HomeActions(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enab
 @Composable
 private fun HomeAction(title: String, name: String, detail: String, modifier: Modifier) {
     Column(modifier.height(90.dp).padding(horizontal = 15.dp), verticalArrangement = Arrangement.Center) {
-        Txt(title, plain(15.0, 1.4, 600), color = Crayon.Blue, lines = 1)
+        Txt(title, hand(18.0, 1.3), color = Crayon.Blue, lines = 1)
         Txt(name, plain(if (detail.isBlank()) 13.5 else 16.0, 1.4, 500), Modifier.padding(top = 3.dp),
             color = if (detail.isBlank()) Crayon.Soft else Crayon.Ink, lines = 1)
         if (detail.isNotBlank()) Txt(detail, plain(13.0, 1.4, 500), color = Crayon.Soft, lines = 1)

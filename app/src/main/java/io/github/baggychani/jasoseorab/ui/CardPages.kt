@@ -65,7 +65,7 @@ import java.time.LocalDate
 
 @Composable
 fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Update) = when (val page = sheet.page) {
-    is Page.App -> AppPage(desk, page.id)
+    is Page.App -> AppPage(desk, link, page.id)
     Page.Archive -> ArchivePage(desk, link)
     is Page.AppMenu -> AppMenuPage(desk, link, page.id)
     is Page.Answer -> AnswerPage(desk)
@@ -328,7 +328,7 @@ fun ColumnScope.ToolsPage(desk: Desk, link: PcLink) {
         }, { Txt("되살리기를 마치지 못했어요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
         if (desk.hasSamples) StripButton("예시 지우기", height = 62.dp) { desk.clearSamples() }
         else if (desk.shelf.projects.isNotEmpty()) Unit else StripButton("예시로 둘러보기", height = 62.dp) { desk.addSamples(); pages.close() }
-        Txt("자소서랍 ${BuildConfig.VERSION_NAME}\n글꼴 오뮤 다예쁨체, 히조이체, Pretendard", plain(13.5), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)
+        Txt("자소서랍 ${BuildConfig.VERSION_NAME} · 글꼴 히조이체, Pretendard (OFL)", plain(13.5), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)
     }
     Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }

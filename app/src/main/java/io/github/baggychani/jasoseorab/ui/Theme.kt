@@ -1,12 +1,5 @@
 package io.github.baggychani.jasoseorab.ui
 
-import android.content.res.Resources
-import android.graphics.Typeface
-import android.graphics.fonts.Font as AndroidFont
-import android.graphics.fonts.FontFamily as AndroidFontFamily
-import android.os.Build
-import androidx.annotation.FontRes
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -40,6 +33,8 @@ object Crayon {
     val Soft = Color(0xFF3F4459)
     val Blue = Color(0xFF2E469E)
     val Cream = Color(0xFFFFFAF0)
+    /** 글을 쓰는 종이의 바탕 */
+    val Paper = Color(0xFFFEF7E8)
     val Line = Color(0xFFD9C294)
     /** 아직 쓰지 않은 칸의 글씨. 쓴 글과 한눈에 구분되게 아주 옅다. */
     val Faint = Color(0x5C20243A)
@@ -50,31 +45,34 @@ object Crayon {
     val Night = Color(0xFFFFF3D6)
 }
 
-/** PC판처럼 오뮤 다예쁨체에 없는 기호는 히조이체에서 찾는다. */
-internal fun handFontFamily(resources: Resources): FontFamily {
-    // 안드로이드 9에서는 보조 글꼴을 직접 지정할 수 없다.
-    if (Build.VERSION.SDK_INT < 29) return FontFamily(Font(R.font.omyu_pretty))
-    val typeface = Typeface.CustomFallbackBuilder(resources.family(R.font.omyu_pretty))
-        .addCustomFallback(resources.family(R.font.heejoy))
-        .build()
-    return FontFamily(typeface)
+/** 답변을 쓰는 종이. 두 칸을 쓸 때만 같은 종이 위에 밝기가 다른 바탕을 얹는다. */
+internal object WritingColors {
+    val Accent = Color(0xFF2B528D)
+    val Selected = Color(0xFFEAF0FC)
+    val Paper = Color(0xFFFFFCF6)
+    val Ink = Color(0xFF252B37)
+    val Muted = Color(0xFF646B75)
+    val ActivePane = Color.White.copy(alpha = .88f)
+    val OtherPane = Color(0xFFEBE8E1).copy(alpha = .46f)
+    val Line = Color(0xFFCCC9BF)
 }
 
-@RequiresApi(29)
-private fun Resources.family(@FontRes id: Int) =
-    AndroidFontFamily.Builder(AndroidFont.Builder(this, id).build()).build()
+val Heejoy = FontFamily(Font(R.font.heejoy, FontWeight.SemiBold))
 
 @OptIn(ExperimentalTextApi::class)
-val Pretendard = FontFamily(listOf(500, 600, 700).map {
+val Pretendard = FontFamily(listOf(435, 500, 600, 700).map {
     Font(R.font.pretendard, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
 })
 
 /** 지금 놓인 종이 위에 쓰는 색 */
 val LocalInk = compositionLocalOf { Crayon.Ink }
 
-/** 손글씨 제목 */
+/** 제목과 버튼. 지원서 안에서는 본문과 같은 반듯한 글꼴을 굵게 쓰고, 나머지는 손글씨로 쓴다. */
 @Composable
-fun hand(size: Double, line: Double = 1.25) = TextStyle(fontFamily = LocalArt.current.handFont, fontWeight = FontWeight.Normal, fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Heading)
+fun hand(size: Double, line: Double = 1.25) = if (LocalNeat.current) plain(size * .86, line, 700) else written(size, line)
+
+/** 손글씨. 지원서 안에서는 문항 번호의 동그라미에만 쓴다. */
+fun written(size: Double, line: Double = 1.25) = TextStyle(fontFamily = Heejoy, fontWeight = FontWeight.SemiBold, fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Heading)
 
 /** 읽고 쓰는 글. 작은 글씨는 색연필 종이 위에서 흐려 보이지 않게 굵게 쓴다. */
 fun plain(size: Double, line: Double = 1.6, weight: Int = if (size < 15) 600 else 500) = TextStyle(fontFamily = Pretendard, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Paragraph)

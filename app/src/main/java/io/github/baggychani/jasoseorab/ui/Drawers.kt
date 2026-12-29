@@ -134,6 +134,7 @@ fun AppsDrawer(desk: Desk, link: PcLink, c: Cabinet, open: Boolean) {
 // ---------- 소재 창고 ----------
 /** 메모지는 대부분 크림색이고 넷 중 하나만 노랗다. ID로 정해 늘 같다. */
 fun noteCard(id: String) = if ((id.fold(7) { h, ch -> h * 31 + ch.code } ushr 4) % 4 == 0) R.drawable.note_yellow else R.drawable.note_cream
+private val TILT = floatArrayOf(-.7f, .6f, .4f, -.5f)
 
 @Composable
 fun NotesDrawer(desk: Desk, c: Cabinet, open: Boolean) {
@@ -147,7 +148,7 @@ fun NotesDrawer(desk: Desk, c: Cabinet, open: Boolean) {
             NewButton("새 소재 쓰기", Modifier.fold(c, Drawer.Notes, state, 0, pad), open, Modifier.ink(c, Drawer.Notes)) { pages.open(Page.Note(newId(), fresh = true), it) }
         }
         itemsIndexed(desk.shelf.materials, key = { _, m -> m.id }) { i, m ->
-            NoteCard(m, Modifier.fold(c, Drawer.Notes, state, i + 1, pad), Modifier.ink(c, Drawer.Notes), open) { pages.open(Page.Note(m.id), it) }
+            NoteCard(m, Modifier.fold(c, Drawer.Notes, state, i + 1, pad).graphicsLayer { rotationZ = TILT[i % 4] }, Modifier.ink(c, Drawer.Notes), open) { pages.open(Page.Note(m.id), it) }
         }
         if (desk.shelf.materials.isEmpty()) item(key = "empty", span = { GridItemSpan(2) }) { EmptyWords("위의 노란 버튼을 눌러 첫 소재를 적어 보세요.\n버스에서 떠오른 한 줄도 좋아요.", Modifier.fold(c, Drawer.Notes, state, 1, pad).ink(c, Drawer.Notes)) }
     }

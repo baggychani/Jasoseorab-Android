@@ -65,7 +65,7 @@ class ArchiveScreenTest {
     private val app get() = rule.activity.application as JasoseorabApp
 
     private fun tap(text: String) {
-        rule.onNode(hasText(text) and hasClickAction()).performClick()
+        rule.onNode((hasText(text) or hasContentDescription(text)) and hasClickAction()).performClick()
         rule.waitForIdle()
     }
 
