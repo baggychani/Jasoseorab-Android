@@ -1,10 +1,14 @@
 package io.github.baggychani.jasoseorab.ui
 
+import android.Manifest
 import android.content.Context
+import android.os.Build
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -36,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -74,11 +80,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
+import io.github.baggychani.jasoseorab.Bell
 import io.github.baggychani.jasoseorab.Desk
 import io.github.baggychani.jasoseorab.PcLink
 import io.github.baggychani.jasoseorab.R
@@ -87,15 +95,18 @@ import io.github.baggychani.jasoseorab.Update
 import io.github.baggychani.jasoseorab.core.Deadline
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.ProjectStatus
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.min
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+val LocalBell = compositionLocalOf<Bell> { error("알림이 없음") }
 
 /** 서랍장이 있는 방. 벽과 바닥, 서랍장, 뽑아 놓은 종이까지 화면 전부다. */
 @Composable
-fun Room(desk: Desk, art: Art, link: PcLink, update: Update) {
+fun Room(desk: Desk, art: Art, link: PcLink, update: Update, bell: Bell) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val outside = LocalDensity.current
         val rem = min(constraints.maxWidth.toFloat(), 440 * outside.density) / 39
@@ -104,12 +115,13 @@ fun Room(desk: Desk, art: Art, link: PcLink, update: Update) {
         CompositionLocalProvider(
             LocalDensity provides Density(rem / 10, outside.fontScale.coerceIn(.9f, 1.3f)),
             LocalArt provides art,
+            LocalBell provides bell,
             LocalTextSelectionColors provides TextSelectionColors(Crayon.Blue, Crayon.Yellow.copy(alpha = .55f)),
         ) {
             if (desk.failed) Failed(desk)
             else {
                 val shown by animateFloatAsState(if (art.ready && desk.ready) 1f else 0f, tween(250), label = "방")
-                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, update, frame) }
+                if (art.ready && desk.ready) Box(Modifier.alpha(shown)) { Inside(desk, link, update, bell, frame) }
             }
         }
     }
@@ -129,7 +141,7 @@ private fun BoxScope.Failed(desk: Desk) {
 private fun onWall() = if (isSystemInDarkTheme()) Crayon.Night else Crayon.Ink
 
 @Composable
-private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
+private fun Inside(desk: Desk, link: PcLink, update: Update, bell: Bell, frame: Frame) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val view = LocalView.current
@@ -141,6 +153,7 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
     cabinet.frame = frame
     cabinet.calm = calm; pages.calm = calm
     pages.locked = { desk.receiving }
+    RestoreAnswers(desk, pages)
     cabinet.onBump = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
 
     BackHandler(cabinet.open || pages.top != null) { if (desk.receiving) return@BackHandler; if (pages.top != null) pages.close() else cabinet.go(cabinet.active, false) }
@@ -156,6 +169,20 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
     // 처음 열면 PC와 잇는 종이부터 보여 준다. 새 버전 소식은 서랍장 앞에 있을 때만 펼치고, 쓰는 중에는 끼어들지 않는다.
     LaunchedEffect(Unit) { if (!link.greeted && !link.linked) { delay(500); if (pages.stack.isEmpty()) pages.open(Page.Drive) } else if (update.news.isNotEmpty()) { delay(500); if (pages.stack.isEmpty() && !cabinet.open) pages.open(Page.News) } }
     LaunchedEffect(update.knocks) { if (update.knocks > 0 && (link.greeted || link.linked)) { delay(700); if (pages.stack.isEmpty() && !cabinet.open && update.news.isEmpty()) pages.open(Page.Update) } }
+    // 마감이 바뀌면 알림도 다시 잡는다. 알려도 되는지는 알릴 마감이 생긴 뒤, 서랍장 앞에 있을 때 한 번만 묻는다.
+    // 이름이나 마감이 같아도 보관한 지원서의 기존 알림은 바로 거둔다.
+    val dues = desk.shelf.projects.filterNot { it.isArchived }.map { listOf(it.id, it.name, it.status, it.deadline) }
+    LaunchedEffect(dues) { bell.tick() }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { bell.tick() }
+    val free = pages.stack.isEmpty() && (link.greeted || link.linked)
+    LaunchedEffect(dues, free) { if (free && Build.VERSION.SDK_INT >= 33 && bell.shouldAsk()) { delay(700); bell.nowAsked(); allow.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+    // 마감 알림을 누르면 그 지원서를 펼친다. 쓰던 글은 저장하고 덮는다.
+    LaunchedEffect(bell.opening) {
+        val id = bell.opening ?: return@LaunchedEffect
+        snapshotFlow { desk.receiving }.first { !it }
+        bell.opening = null
+        if (desk.project(id)?.isArchived == false && pages.top?.page != Page.App(id)) { pages.closeAll(); cabinet.go(Drawer.Apps, true); pages.open(Page.App(id)) }
+    }
     // 서랍을 한 번도 열어 보지 않았으면, 첫 칸이 한 번 달싹여 당길 수 있다고 알려 준다.
     val hints = remember { context.getSharedPreferences("room", Context.MODE_PRIVATE) }
     LaunchedEffect(Unit) { delay(900); if (!calm && !hints.getBoolean("opened", false) && cabinet.p == 0f && !cabinet.open && pages.stack.isEmpty()) cabinet.go(Drawer.Apps, false, 1.5f) }
@@ -165,7 +192,7 @@ private fun Inside(desk: Desk, link: PcLink, update: Update, frame: Frame) {
         val busy = pages.stack.any { !it.leaving }
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().graphicsLayer { behind(pages.stack, frame.w, frame.h) }.then(if (busy) Modifier.clearAndSetSemantics { } else Modifier)) {
-                // 서랍장 위의 쪽지는 크기가 정해져 있어 글씨를 조금만 키운다.
+                // 서랍장 위의 바로가기는 크기가 정해져 있어 글씨를 조금만 키운다.
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.1f))) { Stage(desk, link, update, cabinet, pages) }
                 for (d in Drawer.entries) DrawerBox(d, desk, link, cabinet, Modifier.zIndex(if (d == cabinet.active) 5f else 1f))
@@ -190,6 +217,7 @@ private fun BarColors(light: Boolean) {
 }
 
 // ---------- 벽과 서랍장 ----------
+
 private fun DrawScope.tile(image: ImageBitmap, top: Float, width: Float, height: Float) {
     val s = 440.dp.toPx() / image.width
     translate(0f, top) { scale(s, Offset.Zero) { drawRect(ShaderBrush(ImageShader(image, TileMode.Repeated, TileMode.Repeated)), Offset(-width * .3f / s, 0f), Size(width * 1.6f / s, height / s)) } }
@@ -212,45 +240,79 @@ private fun Stage(desk: Desk, link: PcLink, update: Update, c: Cabinet, pages: P
     }.then(if (idle) Modifier else Modifier.clearAndSetSemantics { })) {
         Box(Modifier.align(Alignment.TopCenter).size(390.dp, 720.dp).graphicsLayer { translationY = f.oy; scaleX = f.k; scaleY = f.k; transformOrigin = TransformOrigin(.5f, 0f) }) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = c.wallShown }) {
-                Row(Modifier.offset(18.dp, 10.dp).size(354.dp, 54.dp).press(idle) { pages.open(Page.Find, it) }.art(R.drawable.strip).padding(start = 18.dp, end = 12.dp),
+                Row(Modifier.offset(18.dp, 10.dp).size(292.dp, 54.dp).press(idle) { pages.open(Page.Find, it) }.art(R.drawable.strip_search).padding(start = 18.dp, end = 12.dp),
                     Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
                     Pic(R.drawable.search, Modifier.size(30.dp))
                     Txt("답변과 소재 찾기", plain(16.0), Modifier.weight(1f), color = Crayon.Soft, lines = 1)
-                    LinkTag(link, idle) { pages.open(Page.Drive, it) }
                 }
-                Kongi(Modifier.offset(8.dp, 60.dp).size(168.dp, 140.dp), night, awake = idle && pages.stack.isEmpty())
-                Memo(desk, link, c, pages, idle, Modifier.offset(189.dp, 67.dp))
+                LinkPic(link, idle, pages.calm, Modifier.offset(317.dp, 8.dp)) { pages.open(Page.Drive, it) }
+                HomeActions(desk, link, c, pages, idle, Modifier.offset(18.dp, 75.dp))
             }
             Box(Modifier.offset(0.dp, 178.dp).size(390.dp, 520.dp).art(R.drawable.cab))
             val junk = desk.shelf.trash.size
-            Box(Modifier.offset(146.dp, 607.dp).size(96.dp, 90.dp).semantics { contentDescription = if (junk > 0) "휴지통, ${junk}개" else "휴지통" }.press(idle) { pages.open(Page.Trash, it) }) {
+            Box(Modifier.offset(101.dp, 603.dp).size(90.dp, 90.dp).semantics { contentDescription = if (junk > 0) "휴지통, ${junk}개" else "휴지통" }.press(idle) { pages.open(Page.Trash, it) }) {
                 Pic(if (junk > 0) R.drawable.bin else R.drawable.bin_empty, Modifier.size(90.dp))
             }
-            Txt(if (junk > 0) "휴지통 $junk" else "휴지통", hand(16.0, 1.0), Modifier.offset(236.dp, 675.dp).clearAndSetSemantics { }, color = onWall(), lines = 1)
+            Txt(if (junk > 0) "휴지통 $junk" else "휴지통", hand(16.0, 1.0), Modifier.offset(101.dp, 695.dp).width(90.dp).clearAndSetSemantics { }, color = onWall(), lines = 1, align = TextAlign.Center)
+            Box(Modifier.offset(200.dp, 603.dp).size(90.dp, 90.dp).semantics { contentDescription = "백업" }.press(idle) { pages.open(Page.Tools, it) }) { Pic(R.drawable.backup, Modifier.size(90.dp)) }
+            Txt("백업", hand(16.0, 1.0), Modifier.offset(200.dp, 695.dp).width(90.dp).clearAndSetSemantics { }, color = onWall(), lines = 1, align = TextAlign.Center)
             if (update.found != null) Box(Modifier.offset(12.dp, 680.dp).graphicsLayer { alpha = c.wallShown }.press(idle, "새 버전 보기") { pages.open(Page.Update, it) }.padding(4.dp)) { Tag("새 버전", art = R.drawable.tag_yellow, width = 92.dp, height = 36.dp) }
         }
     }
 }
 
-/** 가장 가까운 마감을 적은 쪽지 */
+/** 왼쪽에서는 쓰기로 바로 가고, 오른쪽에서는 가장 가까운 마감의 지원서를 펼친다. */
 @Composable
-private fun Memo(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enabled: Boolean, modifier: Modifier) {
+private fun HomeActions(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enabled: Boolean, modifier: Modifier) {
     val today = today()
-    val near = desk.shelf.projects.filter { it.status == ProjectStatus.Writing }
-        .mapNotNull { p -> Deadline.daysLeft(p.deadline, today)?.takeIf { it >= 0 }?.let { p to it } }.minByOrNull { it.second }
-    val alone = desk.shelf.projects.isEmpty() && !link.linked
-    Column(modifier.size(186.dp, 114.dp).graphicsLayer { rotationZ = 1.2f }.press(enabled) {
-        if (alone) return@press pages.open(Page.Drive, it)
-        c.go(Drawer.Apps, true)
-        if (near != null) pages.open(Page.App(near.first.id), it) else if (desk.shelf.projects.isEmpty()) pages.open(Page.NewApp, it)
-    }.art(R.drawable.memo).padding(start = 19.dp, top = 22.dp, end = 14.dp, bottom = 8.dp)) {
-        if (near != null) {
-            Txt(Deadline.label(near.second), hand(30.0, 1.0), color = Crayon.Ink, lines = 1)
-            Txt(near.first.name, plain(14.5, 1.35, 600), color = Crayon.Ink, lines = 1)
-            Txt(Deadline.describe(near.first.deadline), plain(14.5, 1.35, 600), color = Crayon.Ink, lines = 1)
-        } else {
-            Txt(if (alone) "구글 드라이브로\nPC와 이을까요?" else if (desk.shelf.projects.isEmpty()) "첫 지원서를\n써 볼까요?" else "다가오는\n마감이 없어요", hand(22.0, 1.3), Modifier.padding(top = 6.dp), color = Crayon.Ink, lines = 2)
+    val all = desk.shelf.projects
+    val writing = remember(all) { all.filter { !it.isArchived && it.status == ProjectStatus.Writing } }
+    val active = pages.answers.layout.active
+    val last = remember(all, active) {
+        // 직접 열었던 문항은 아직 한 글자도 쓰지 않았어도 다른 답변보다 먼저 보여 준다.
+        val open = active?.let { tab -> all.find { it.id == tab.pid && !it.isArchived } }
+        val question = active?.let { open?.question(it.qid) }
+        if (open != null && question != null) open to question
+        else writing.asSequence().flatMap { p -> p.questions.asSequence().filterNot { it.isEmpty }.map { p to it } }
+            .maxByOrNull { it.second.updatedAt }
+    }
+    val near = remember(writing, today) {
+        writing.filter { (Deadline.daysLeft(it.deadline, today) ?: -1) >= 0 }.minByOrNull { it.deadline }
+    }
+    val archived = all.count { it.isArchived }
+    Row(modifier.size(354.dp, 90.dp).art(R.drawable.card), verticalAlignment = Alignment.CenterVertically) {
+        val resume = last?.let { (p, q) -> Page.Answer(p.id, q.id) }
+        HomeAction(if (resume == null) "새 지원서 쓰기" else "이어서 쓰기",
+            last?.first?.name ?: "지원 정보와 문항 입력",
+            last?.let { (p, q) ->
+                val number = p.questions.indexOfFirst { it.id == q.id } + 1
+                val length = q.content.codePointCount(0, q.content.length)
+                "${number}번 문항 · ${length}자"
+            }.orEmpty(),
+            Modifier.weight(1f).press(enabled) { pages.open(resume ?: Page.NewApp, it) })
+        Box(Modifier.size(1.dp, 56.dp).drawBehind { drawRect(Crayon.Line) })
+        val right = Modifier.weight(1f)
+        when {
+            near != null -> {
+                val date = requireNotNull(Deadline.date(near.deadline))
+                val day = Deadline.label(requireNotNull(Deadline.daysLeft(near.deadline, today)))
+                val whenDue = "${date.monthValue}월 ${date.dayOfMonth}일 ${Deadline.time(near.deadline)}".trimEnd()
+                HomeAction("마감 $day", near.name, whenDue, right.press(enabled) { pages.open(Page.App(near.id), it) })
+            }
+            archived > 0 -> HomeAction("보관함", "보관한 지원서 ${archived}곳", "", right.press(enabled) { pages.open(Page.Archive, it) })
+            all.isEmpty() && !link.linked -> HomeAction("PC에서 가져오기", "구글 드라이브 연동", "", right.press(enabled) { pages.open(Page.Drive, it) })
+            else -> HomeAction("지원서 보기", "다가오는 마감 없음", "", right.press(enabled) { c.go(Drawer.Apps, true) })
         }
+    }
+}
+
+@Composable
+private fun HomeAction(title: String, name: String, detail: String, modifier: Modifier) {
+    Column(modifier.height(90.dp).padding(horizontal = 15.dp), verticalArrangement = Arrangement.Center) {
+        Txt(title, plain(15.0, 1.4, 600), color = Crayon.Blue, lines = 1)
+        Txt(name, plain(if (detail.isBlank()) 13.5 else 16.0, 1.4, 500), Modifier.padding(top = 3.dp),
+            color = if (detail.isBlank()) Crayon.Soft else Crayon.Ink, lines = 1)
+        if (detail.isNotBlank()) Txt(detail, plain(13.0, 1.4, 500), color = Crayon.Soft, lines = 1)
     }
 }
 
@@ -258,12 +320,19 @@ private fun Memo(desk: Desk, link: PcLink, c: Cabinet, pages: Pages, enabled: Bo
 @Composable
 private fun BoxScope.Head(desk: Desk, c: Cabinet, modifier: Modifier) {
     val d = c.active
-    val count = when (d) { Drawer.Apps -> "${desk.shelf.projects.size}곳"; Drawer.Notes -> "${desk.shelf.materials.size}장"; Drawer.Specs -> "${desk.shelf.specs.size}개" }
+    val archived = desk.shelf.projects.count { it.isArchived }
+    val count = when (d) { Drawer.Apps -> "${desk.shelf.projects.size - archived}곳"; Drawer.Notes -> "${desk.shelf.materials.size}장"; Drawer.Specs -> "${desk.shelf.specs.size}개" }
+    val pages = LocalPages.current
     val top = with(LocalDensity.current) { c.frame.top.toDp() }
     Row(modifier.align(Alignment.TopCenter).width(440.dp).requiredHeight(top + 84.dp).graphicsLayer { translationY = -size.height * 1.01f * (1 - c.headShown) }
         .art(R.drawable.head).padding(start = 24.dp, end = 24.dp, top = top, bottom = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         if (c.open || c.p > 0) {
             Txt(d.label, hand(28.0), Modifier.semantics { heading() }, color = Crayon.Cream)
+            if (d == Drawer.Apps && c.open) {
+                Box(Modifier.size(112.dp, 48.dp).press { pages.open(Page.Archive, it) }, Alignment.Center) {
+                    Tag(if (archived == 0) "보관함" else "보관함 $archived", art = R.drawable.tag_yellow, width = 108.dp, height = 38.dp)
+                }
+            }
             Txt(count, plain(15.0, weight = 600), color = Crayon.Cream)
         }
     }
@@ -380,8 +449,8 @@ fun today(): LocalDate {
     return day.value
 }
 
-/** 마감이 가까운 것부터. 마감이 없는 것, 지난 것, 낸 것은 차례로 뒤에 둔다. */
-fun List<Project>.inOrder(today: LocalDate): List<Project> = sortedWith(compareBy({ p ->
+/** 고정한 지원서를 먼저 놓는다. 각 묶음 안에서는 마감이 가까운 것부터 보여 준다. */
+fun List<Project>.inOrder(today: LocalDate): List<Project> = filterNot { it.isArchived }.sortedWith(compareBy({ !it.pinned }, { p ->
     val days = Deadline.daysLeft(p.deadline, today)
     when { p.status.isSubmitted -> 3; days == null -> 1; days < 0 -> 2; else -> 0 }
 }, { p -> val days = Deadline.daysLeft(p.deadline, today); if (p.status.isSubmitted || days == null) 0 else abs(days) }))

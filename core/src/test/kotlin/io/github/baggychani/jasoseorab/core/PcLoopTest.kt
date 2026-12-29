@@ -27,7 +27,6 @@ class PcLoopTest {
             return answer
         }
         fun project(id: String) = Project(parseJson(File(root, "projects/$id.json").readText()) as JsonObject)
-        fun history(pid: String, qid: String) = File(root, "history/$pid/$qid.jsonl").takeIf(File::exists)?.readLines().orEmpty().map { (parseJson(it) as JsonObject).text("content") }
         override fun close() { out.close(); node.waitFor() }
     }
 
@@ -36,23 +35,29 @@ class PcLoopTest {
     /** PC와 핸드폰 사이에 드라이브를 둔다. 파일은 하나씩 뒤죽박죽으로 올라오고 내려간다. */
     @Test fun `드라이브가 파일을 늦게 뒤섞어 옮겨도 글이 같아진다`() = loop(cloud = true)
 
+    private val SEEDS = System.getenv("SEEDS")?.split('-')?.let { (a, b) -> a.toInt()..b.toInt() } ?: (0 until 30)
+
     private fun loop(cloud: Boolean) {
         val path = System.getProperty("jasoseorab.pc").orEmpty()
         assumeTrue("PC판 폴더를 알려 주지 않았다", path.isNotEmpty())
         var backward = 0
         val skies = mutableListOf<FakeDrive>()
-        repeat(30) { seed ->
+        for (seed in SEEDS) {
             val r = Random(seed)
             val drive = File(folder.root, "s$seed").apply { mkdirs() }
             val limit = Limit(LimitUnit.Chars, max = 700)
             val p = Project.new("구름빵집", "제빵", "", limit, listOf("가", "나").map { Question.new("문항 $it", limit).write(it, now) })
+            // 두 쪽에 겹치는 글이 하나도 없으면 다른 사람의 폴더로 보고 치우지 않으므로, 손대지 않는 지원서를 하나 둔다.
+            val still = Project.new("그대로 두는 곳", "", "", limit, emptyList())
             val m = Material.new(now).edit("식빵 백 번", "처음 메모", listOf("끈기"), now)
             File(drive, "Jasoseorab/projects").mkdirs()
             File(drive, "Jasoseorab/projects/${p.id}.json").writeText(p.json.with("updatedAt" to now).stringify(2))
+            File(drive, "Jasoseorab/projects/${still.id}.json").writeText(still.json.with("updatedAt" to now).stringify(2))
             File(drive, "Jasoseorab/materials.json").writeText(json(listOf(m.json)).stringify(2))
             Pc(path, drive).use { pc ->
                 val store = Store(File(drive, "phone/data"), { now }, ZoneOffset.UTC)
-                fun mine() = store.load().projects.single { it.id == p.id }
+                fun mine() = store.load().projects.find { it.id == p.id }
+                fun stuff() = store.load().materials.find { it.id == m.id }
                 val sky = if (cloud) FakeDrive().also(skies::add) else null
                 val net = sky?.let { PcDrive(Drive(it.token, it.host), File(drive, "cache")) }
                 sky?.put("Jasoseorab/jasoseorab.storage.json", """{"app":"Jasoseorab","version":1,"id":"folder-1"}""")
@@ -70,19 +75,19 @@ class PcLoopTest {
                 repeat(35) {
                     now += r.nextLong(1, 400_000)
                     val i = r.nextInt(2); val qid = p.questions[i].id
-                    when (r.nextInt(13)) {
-                        0, 1 -> { val t = "핸드폰 ${n++}"; written += t; mine().let { store.save(it.replace(it.questions[i].write(t, now))) }; send() }
+                    when (r.nextInt(22)) {
+                        0, 1 -> mine()?.let { x -> x.question(qid)?.let { q -> val t = "핸드폰 ${n++}"; written += t; store.save(x.replace(q.write(t, now))); send() } }
                         2, 3 -> { val t = "PC ${n++}"; written += t; pc.ask("do" to "write", "pid" to p.id, "qid" to qid, "text" to t) }
-                        4 -> store.load().materials.single { it.id == m.id }.let { store.save(it.edit(it.title, "핸드폰 메모 ${n++}", it.tags + "빵$n", now)) }
+                        4 -> stuff()?.let { store.save(it.edit(it.title, "핸드폰 메모 ${n++}", it.tags + "빵$n", now)) }
                         5 -> pc.ask("do" to "material", "id" to m.id, "notes" to "PC 메모 ${n++}")
                         6 -> { deliver(late.shuffled(r).take(r.nextInt(late.size + 1))); pc.ask("do" to "take") }
                         7 -> {
                             rise(.4)
-                            val before = mine().questions.map { it.content }
+                            val before = mine()?.questions.orEmpty().associate { it.id to it.content }
                             receive()
-                            if (cloud) for ((a, b) in before.zip(mine().questions.map { it.content })) if (a != b && a.startsWith("핸드폰") && b.startsWith("핸드폰")) backward++
+                            if (cloud) for ((a, b) in mine()?.questions.orEmpty().mapNotNull { q -> before[q.id]?.let { it to q.content } }) if (a != b && a.startsWith("핸드폰") && b.startsWith("핸드폰")) backward++
                         }
-                        9 -> { store.save(mine().edit(role = "핸드폰 직무 ${n++}")); send() }
+                        9 -> mine()?.let { store.save(it.edit(role = "핸드폰 직무 ${n++}")); send() }
                         10 -> pc.ask("do" to "role", "pid" to p.id, "text" to "PC 직무 ${n++}")
                         11 -> { // 핸드폰에서 새로 쓴 지원서
                             val t = "핸드폰 ${n++}"; written += t
@@ -94,22 +99,35 @@ class PcLoopTest {
                             val x = store.load().projects.single { it.id == id }
                             store.save(x.replace(x.questions[0].write(t, now))); send()
                         }
+                        13, 14 -> { mine()?.let { store.deleteProject(it.id) } ?: store.load().trash.find { it.id == p.id }?.let(store::restore); if (r.nextBoolean()) send() }
+                        15 -> mine()?.takeIf { it.questions.size > 1 }?.let { x -> store.drop(x.id, x.questions[i].id); store.save(x.withQuestions(x.questions - x.questions[i])); send() }
+                        16, 17 -> { store.standing().choosing.randomOrNull(r)?.let { store.choose(it, r.nextBoolean()) }; if (r.nextBoolean()) send() }
+                        18 -> { stuff()?.let { store.deleteMaterial(it.id) } ?: store.load().trash.find { it.id == m.id }?.let(store::restore); send() }
+                        19 -> pc.ask("do" to "bin", "id" to p.id)
+                        20 -> pc.ask("do" to "binMaterial", "id" to m.id)
+                        21 -> if (File(pc.root, "projects/${p.id}.json").exists()) pc.ask("do" to "drop", "pid" to p.id, "qid" to qid)
                         8 -> pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now")
                     }
                 }
-                repeat(4) { send(); deliver(late.toList()); pc.ask("do" to "take"); rise(1.0); receive(); pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now"); rise(1.0); receive() }
+                repeat(6) {
+                    send(); deliver(late.toList()); pc.ask("do" to "take"); rise(1.0); if (it == 2) now += 90_000_000; receive()
+                    if (it < 4) store.standing().choosing.firstOrNull()?.let { a -> store.choose(a, r.nextBoolean()) } ?: pc.ask("do" to "choose", "use" to if (r.nextBoolean()) "phone" else "now")
+                    else pc.ask("do" to "choose", "use" to "now")
+                    rise(1.0); receive()
+                }
                 assertEquals("seed $seed", obj("asks" to 0, "unread" to 0), pc.ask("do" to "state")["ok"])
                 val ours = store.load().projects.associateBy { it.id }
                 assertEquals("seed $seed", File(pc.root, "projects").list().orEmpty().filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.toSet(), ours.keys)
-                assertEquals("seed $seed", made.toSet() + p.id, ours.keys)
+                assertEquals("seed $seed", made.toSet(), ours.keys - p.id - still.id)
                 fun Project.seen() = Triple(name, role, questions.map { it.title to it.content })
                 for ((id, x) in ours) assertEquals("seed $seed", pc.project(id).seen(), x.seen())
                 val list = readFolder(pc.root).materials!!.map(::Material)
                 assertEquals("seed $seed", list.map { Triple(it.title, it.notes, it.tags) }, store.load().materials.map { Triple(it.title, it.notes, it.tags) })
                 assertTrue("seed $seed", store.writeNotes().isEmpty())
                 // PC판의 화면은 저장 전에 지난 글을 남기지만 이 시험은 저장만 하므로, PC에서 곧바로 고쳐 쓴 PC의 글은 따지지 않는다.
-                val kept = ours.values.flatMap { x -> x.questions.flatMap { q -> pc.history(x.id, q.id) + store.history(x.id, q.id).map { it.content } + q.content } }
-                assertEquals("seed $seed", emptyList<String>(), written.filter { it.startsWith("핸드폰") }.filterNot(kept::contains))
+                // 버렸다가 되돌리기도 하므로 두 쪽의 휴지통과 기록까지 모두 살펴본다.
+                val everywhere = (pc.root.walk() + File(drive, "phone").walk()).filter(File::isFile).joinToString("\n") { it.readText() }
+                assertEquals("seed $seed", emptyList<String>(), written.filter { it.startsWith("핸드폰") }.filterNot { "\"$it\"" in everywhere })
                 skies.forEach(FakeDrive::close)
             }
         }

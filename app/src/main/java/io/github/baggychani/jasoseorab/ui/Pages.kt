@@ -62,6 +62,8 @@ import kotlin.math.roundToInt
 
 sealed interface Page {
     data class App(val id: String) : Page
+    data object Archive : Page
+    data class AppMenu(val id: String) : Page
     data class Answer(val pid: String, val qid: String) : Page
     data class Past(val pid: String, val qid: String) : Page
     data class EditQuestion(val pid: String, val qid: String) : Page
@@ -77,14 +79,19 @@ sealed interface Page {
     data object Drive : Page
     data object Update : Page
     data object News : Page
+    /** PC와 핸드폰에서 다르게 고친 글 고르기 */
+    data class Choose(val key: String) : Page
+    /** 소재나 스펙에 넣어 둔 사진이나 파일 보기 */
+    data class Look(val owner: String, val name: String) : Page
 
     /** 글을 쓰고 고치는 종이. 화면을 가득 채우고, 펼쳐 둔 동안에는 그 밑의 글이 바뀌지 않는다. */
-    val edits get() = when (this) { is App, Trash, Find, Tools, Drive, PickKind, Update, News -> false; else -> true }
+    val edits get() = when (this) { is App, is AppMenu, Archive, Trash, Find, Tools, Drive, PickKind, Update, News, is Choose, is Look -> false; else -> true }
 
     /** 앱이 뒤에서 꺼졌다 다시 열려도 쓰던 자리로 돌아오게 적어 두는 글. 잠깐 여는 종이는 적지 않는다. */
     fun note(): String? = when (this) {
         is App -> "app/$id"
         is Answer -> "answer/$pid/$qid"
+        is Past -> "past/$pid/$qid"
         is Note -> "note/$id"
         is SpecCard -> "spec/$id"
         else -> null
@@ -92,7 +99,15 @@ sealed interface Page {
 
     companion object {
         fun read(note: String): Page? = note.split('/').let {
-            when (it[0]) { "app" -> App(it[1]); "answer" -> Answer(it[1], it[2]); "note" -> Note(it[1]); "spec" -> SpecCard(it[1]); else -> null }
+            if (it.size < 2 || it.any(String::isBlank)) return null
+            when (it[0]) {
+                "app" -> App(it[1])
+                "answer" -> it.getOrNull(2)?.let { q -> Answer(it[1], q) }
+                "past" -> it.getOrNull(2)?.let { q -> Past(it[1], q) }
+                "note" -> Note(it[1])
+                "spec" -> SpecCard(it[1])
+                else -> null
+            }
         }
     }
 }
@@ -114,6 +129,7 @@ class Sheet(val page: Page, val origin: Rect?, shown: Boolean) {
 
 @Stable
 class Pages(private val scope: CoroutineScope) {
+    internal lateinit var answers: AnswerTabs
     val stack = mutableStateListOf<Sheet>()
     val top get() = stack.lastOrNull { !it.leaving }
     var calm = false
@@ -236,13 +252,13 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
                 Box(Modifier.fillMaxSize().graphicsLayer { approach(sheet, w, h) }.semantics { paneTitle = sheet.page.title }.pointerInput(Unit) { }.drawBehind {
                     // 다가갈수록 종이의 테두리는 화면 밖으로 밀려난다.
                     val t = if (sheet.tossed) sheet.t.value else sheet.near(h)
-                    val out = lerp(0f, 14.dp.toPx(), t)
+                    val out = lerp(0f, maxOf(14.dp.toPx(), w * .036f), t)
                     val high = if (sheet.tossed) h else tall(sheet, w, h, t)
                     fun lay(art: ImageBitmap, seen: Float) = drawImage(art, dstOffset = IntOffset(-out.roundToInt(), -out.roundToInt()), dstSize = IntSize((w + 2 * out).roundToInt(), (high + 2 * out).roundToInt()), alpha = seen)
                     lay(paper, 1f)
                     if (cover != null && t < .5f && !sheet.tossed) lay(cover, 1 - t * 2)
                 }) {
-                    Column(margins.align(Alignment.TopCenter).width(390.dp).fillMaxHeight().graphicsLayer { alpha = if (sheet.tossed) 1f else ((sheet.near(h) - .06f) / .4f).coerceIn(0f, 1f) }, content = inside)
+                    Column(margins.align(Alignment.TopCenter).width(if (sheet.page is Page.Answer) 900.dp else 390.dp).fillMaxHeight().graphicsLayer { alpha = if (sheet.tossed) 1f else ((sheet.near(h) - .06f) / .4f).coerceIn(0f, 1f) }, content = inside)
                 }
             } else Box(margins.fillMaxSize()) {
                 val small = sheet.page.small
@@ -263,7 +279,7 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
     }
 }
 
-private val Page.small get() = this is Page.PickKind || this is Page.Update || this is Page.News
+private val Page.small get() = this is Page.PickKind || this is Page.Update || this is Page.News || this is Page.AppMenu
 /** 다가가기 전에 보이던 종이 */
 private val Page.cover get() = when (this) {
     is Page.Note -> if (fresh) R.drawable.strip_yellow else noteCard(id)
@@ -273,9 +289,11 @@ private val Page.cover get() = when (this) {
     else -> null
 }
 private val Page.title get() = when (this) {
-    is Page.App -> "지원서"; is Page.Answer -> "답변 쓰기"; is Page.Past -> "지난 글"; is Page.EditQuestion -> "문항 고치기"; is Page.AddQuestions -> "문항 더하기"
+    Page.Archive -> "보관함"
+    is Page.AppMenu -> "지원서 메뉴"
+    is Page.App -> "지원서"; is Page.Answer -> "답변 쓰기"; is Page.Past -> "지난 글"; is Page.EditQuestion -> "문항 고치기"; is Page.AddQuestions -> "문항 추가"
     is Page.EditApp -> "지원 정보"; Page.NewApp -> "새 지원서"; is Page.Note -> "소재"; Page.PickKind -> "새 스펙"; is Page.SpecCard -> "스펙"; Page.Trash -> "휴지통"
-    Page.Find -> "찾기"; Page.Tools -> "백업"; Page.Drive -> "PC와 잇기"; Page.Update -> "새 버전"; Page.News -> "새로워진 점"
+    Page.Find -> "찾기"; Page.Tools -> "백업"; Page.Drive -> "PC 연동"; Page.Update -> "새 버전"; Page.News -> "새로워진 점"; is Page.Choose -> "글 고르기"; is Page.Look -> "사진과 파일 보기"
 }
 
 /** 종이의 윗부분. 여기를 잡고 내리면 도로 들어간다. */

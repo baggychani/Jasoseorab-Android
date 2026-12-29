@@ -76,6 +76,7 @@ private fun tagArt(p: Project, days: Int?) = when {
 /** 지원서 오른쪽 위에 붙는 쪽지 */
 @Composable
 fun DueTag(p: Project, modifier: Modifier = Modifier) {
+    if (p.isArchived) return Tag("보관 중", modifier, R.drawable.tag_blue)
     val days = Deadline.daysLeft(p.deadline, today())
     val text = when (p.status) {
         ProjectStatus.Submitted -> "제출함"; ProjectStatus.Passed -> "합격"; ProjectStatus.Failed -> "불합격"; ProjectStatus.Hold -> "보류"
@@ -94,35 +95,37 @@ fun AppsDrawer(desk: Desk, link: PcLink, c: Cabinet, open: Boolean) {
     RewindWhenShut(c, Drawer.Apps) { state.scrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(start = 19.dp, end = 19.dp, top = pad, bottom = 150.dp), userScrollEnabled = open) {
         item(key = "new") {
-            NewButton("새 지원서 쓰기", Modifier.fold(c, Drawer.Apps, state, 0, pad).padding(bottom = 10.dp), open, Modifier.ink(c, Drawer.Apps)) { pages.open(Page.NewApp, it) }
+            Column(Modifier.fold(c, Drawer.Apps, state, 0, pad)) {
+                NewButton("새 지원서 쓰기", Modifier.padding(bottom = 10.dp), open, Modifier.ink(c, Drawer.Apps)) { pages.open(Page.NewApp, it) }
+                Box(Modifier.ink(c, Drawer.Apps)) { ResumeAnswers(enabled = open) }
+            }
         }
         itemsIndexed(list, key = { _, p -> p.id }) { i, p ->
-            val last = i == list.lastIndex
-            Box(Modifier.fillMaxWidth().height(if (last) 270.dp else 96.dp).fold(c, Drawer.Apps, state, i + 1, pad)) {
+            // 맨 아래 것도 위의 것들과 같은 만큼만 보인다.
+            Box(Modifier.fillMaxWidth().height(if (i == list.lastIndex) 116.dp else 96.dp).fold(c, Drawer.Apps, state, i + 1, pad)) {
                 val blue = p.status.isSubmitted
                 CompositionLocalProvider(LocalInk provides if (blue) Crayon.Cream else Crayon.Ink) {
-                    Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).size(352.dp, 420.dp).press(open) { pages.open(Page.App(p.id), it) }
-                        .art(if (blue) R.drawable.sheet_blue else R.drawable.sheet_cream).ink(c, Drawer.Apps).padding(start = 22.dp, end = 17.dp, top = 17.dp)) {
+                    Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).size(352.dp, 116.dp).press(open) { pages.open(Page.App(p.id), it) }
+                        .art(if (blue) R.drawable.card_blue else R.drawable.card).ink(c, Drawer.Apps).padding(start = 22.dp, end = 17.dp, top = 17.dp)) {
                         Column(Modifier.padding(top = 2.dp)) {
                             Txt(p.name, hand(23.0), Modifier.padding(end = 80.dp), lines = 1)
                             val qs = p.questions
-                            Txt(listOf(p.role, "답변 ${qs.count { !it.isEmpty }}/${qs.size}").filter(String::isNotBlank).joinToString(" · "), plain(14.5, 1.5), Modifier.padding(end = 80.dp), lines = 1)
-                            Column(Modifier.padding(top = 36.dp), Arrangement.spacedBy(12.dp)) {
-                                qs.take(5).forEachIndexed { n, q -> Txt("${n + 1}. ${q.title}", plain(15.0, 1.5), lines = 2) }
-                            }
+                            val pin = if (p.pinned) "고정" else ""
+                            Txt(listOf(pin, p.role, "답변 ${qs.count { !it.isEmpty }}/${qs.size}").filter(String::isNotBlank).joinToString(" · "), plain(14.5, 1.5), Modifier.padding(end = 80.dp), lines = 1)
                         }
                         DueTag(p, Modifier.align(Alignment.TopEnd))
+                        AppMenuButton(p, open, Modifier.align(Alignment.TopEnd).padding(top = 34.dp))
                     }
                 }
             }
         }
-        item(key = "tools") {
-            Column(Modifier.fold(c, Drawer.Apps, state, list.size + 1, pad)) {
-                if (list.isEmpty()) {
-                    if (!link.linked) StripButton("구글 드라이브로 PC와 잇기", Modifier.padding(bottom = 10.dp), open, hint = "PC에서 쓴 글이 여기에 나타나요") { pages.open(Page.Drive, it) }
-                    if (!desk.hasSamples) StripButton("예시로 둘러보기", Modifier, open, hint = "지어낸 지원서와 소재를 넣어 봐요") { desk.addSamples() }
-                } else Box(Modifier.height(160.dp))
-                StripButton("백업", Modifier.padding(top = 10.dp), open, height = 62.dp) { pages.open(Page.Tools, it) }
+        if (list.isEmpty()) item(key = "start") {
+            val here = Modifier.fold(c, Drawer.Apps, state, 1, pad)
+            if (desk.shelf.projects.isNotEmpty()) {
+                EmptyWords("지원서를 모두 보관했어요.\n위의 보관함을 누르면 다시 볼 수 있어요.", here.ink(c, Drawer.Apps))
+            } else Column(here) {
+                if (!link.linked) StripButton("구글 드라이브로 PC와 연동", Modifier.padding(bottom = 10.dp), open, hint = "PC에서 쓴 글이 여기에 나타나요") { pages.open(Page.Drive, it) }
+                if (!desk.hasSamples) StripButton("예시로 둘러보기", Modifier, open, hint = "지어낸 지원서와 소재를 넣어 봐요") { desk.addSamples() }
             }
         }
     }
@@ -131,7 +134,6 @@ fun AppsDrawer(desk: Desk, link: PcLink, c: Cabinet, open: Boolean) {
 // ---------- 소재 창고 ----------
 /** 메모지는 대부분 크림색이고 넷 중 하나만 노랗다. ID로 정해 늘 같다. */
 fun noteCard(id: String) = if ((id.fold(7) { h, ch -> h * 31 + ch.code } ushr 4) % 4 == 0) R.drawable.note_yellow else R.drawable.note_cream
-private val TILT = floatArrayOf(-.7f, .6f, .4f, -.5f)
 
 @Composable
 fun NotesDrawer(desk: Desk, c: Cabinet, open: Boolean) {
@@ -142,10 +144,10 @@ fun NotesDrawer(desk: Desk, c: Cabinet, open: Boolean) {
     LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), state, PaddingValues(start = 20.dp, end = 20.dp, top = pad, bottom = 160.dp), userScrollEnabled = open,
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "new", span = { GridItemSpan(2) }) {
-            NewButton("떠오른 소재 바로 적기", Modifier.fold(c, Drawer.Notes, state, 0, pad), open, Modifier.ink(c, Drawer.Notes)) { pages.open(Page.Note(newId(), fresh = true), it) }
+            NewButton("새 소재 쓰기", Modifier.fold(c, Drawer.Notes, state, 0, pad), open, Modifier.ink(c, Drawer.Notes)) { pages.open(Page.Note(newId(), fresh = true), it) }
         }
         itemsIndexed(desk.shelf.materials, key = { _, m -> m.id }) { i, m ->
-            NoteCard(m, Modifier.fold(c, Drawer.Notes, state, i + 1, pad).graphicsLayer { rotationZ = TILT[i % 4] }, Modifier.ink(c, Drawer.Notes), open) { pages.open(Page.Note(m.id), it) }
+            NoteCard(m, Modifier.fold(c, Drawer.Notes, state, i + 1, pad), Modifier.ink(c, Drawer.Notes), open) { pages.open(Page.Note(m.id), it) }
         }
         if (desk.shelf.materials.isEmpty()) item(key = "empty", span = { GridItemSpan(2) }) { EmptyWords("위의 노란 버튼을 눌러 첫 소재를 적어 보세요.\n버스에서 떠오른 한 줄도 좋아요.", Modifier.fold(c, Drawer.Notes, state, 1, pad).ink(c, Drawer.Notes)) }
     }

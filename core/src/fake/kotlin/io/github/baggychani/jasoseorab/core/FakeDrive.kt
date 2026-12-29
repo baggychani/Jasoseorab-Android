@@ -42,11 +42,12 @@ class FakeDrive : AutoCloseable {
     override fun close() = server.stop(0)
 
     // ---------- PC와 사람이 하는 일 ----------
-    @Synchronized fun put(path: String, text: String): File {
+    fun put(path: String, text: String) = put(path, text.toByteArray())
+    @Synchronized fun put(path: String, bytes: ByteArray): File {
         val parts = path.split('/')
         var at = "root"
         for (name in parts.dropLast(1)) at = (child(at, name) ?: add(File("d${++count}", name, true, at))).id
-        return child(at, parts.last())?.also { it.bytes = text.toByteArray() } ?: add(File("f${++count}", parts.last(), false, at, text.toByteArray()))
+        return child(at, parts.last())?.also { it.bytes = bytes } ?: add(File("f${++count}", parts.last(), false, at, bytes))
     }
     @Synchronized fun at(path: String): File? = path.split('/').fold<String, File?>(null) { at, name -> child(at?.id ?: if (path.startsWith(name)) "root" else return null, name) ?: return null }
     @Synchronized fun remove(path: String) { at(path)?.let { files.remove(it.id) } }
@@ -131,6 +132,8 @@ private fun JsonObject.word(key: String) = (this[key] as? JsonPrimitive)?.conten
 
 /** 폴더 하나를 통째로 드라이브에 올려 둔 모습으로 만든다. */
 fun FakeDrive.upload(dir: java.io.File, to: String, pick: (String) -> Boolean = { true }) {
-    val here = dir.walk().filter { it.isFile && !it.name.endsWith(".tmp") }.associateBy { it.relativeTo(dir).invariantSeparatorsPath }.filterKeys(pick)
-    for ((path, file) in here) put("$to/$path", file.readText())
+    val here = dir.walk().filter { it.isFile && !it.name.endsWith(".tmp") }.associateBy { it.relativeTo(dir).invariantSeparatorsPath }
+    for ((path, file) in here) if (pick(path)) put("$to/$path", file.readBytes())
+    // PC에서 휴지통으로 옮기거나 꺼낸 글은 있던 자리에서 사라진다.
+    for (sub in listOf("projects", "trash")) for (old in within("$to/$sub")) "$sub/${old.name}".let { if (!old.folder && it !in here && pick(it)) remove("$to/$it") }
 }

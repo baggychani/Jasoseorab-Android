@@ -26,6 +26,7 @@ class UpdateTrouble(val why: Why, val detail: String = "", cause: Throwable? = n
         /** GitHub이 파일을 주지 않는다. */ Busy,
         /** 받은 파일이 올려 둔 것과 다르거나 우리 앱이 아니다. */ Broken,
         /** 핸드폰에 남은 공간이 모자란다. */ Full,
+        /** 설치 전에 쓰던 글부터 안전하게 남겨야 한다. */ Unsaved,
         /** 이 핸드폰에서 설치 화면을 열 수 없다. */ Blocked,
     }
 }
