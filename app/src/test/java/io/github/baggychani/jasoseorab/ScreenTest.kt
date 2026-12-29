@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
@@ -11,6 +12,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -37,6 +39,7 @@ import io.github.baggychani.jasoseorab.core.Material
 import io.github.baggychani.jasoseorab.core.Project
 import io.github.baggychani.jasoseorab.core.Question
 import io.github.baggychani.jasoseorab.core.Shelf
+import io.github.baggychani.jasoseorab.core.search
 import io.github.baggychani.jasoseorab.core.Store
 import io.github.baggychani.jasoseorab.core.Updates
 import io.github.baggychani.jasoseorab.ui.AnswerLayout
@@ -55,6 +58,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -81,11 +85,24 @@ class ScreenTest {
     }
 
     private fun tap(text: String): SemanticsNodeInteraction = rule.onNode((hasText(text) or hasContentDescription(text)) and hasClickAction()).also { it.performClick(); rule.waitForIdle() }
-    /** 첫 답변을 누른다. 글씨 버튼 없이 답변 자체가 버튼이다. */
-    private fun answer() { rule.onAllNodes(SemanticsMatcher("답변 쓰기") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "답변 쓰기" })[0].performClick(); rule.waitForIdle() }
+    /** 낭독기에서 첫 문항의 답변 쓰기를 실행한다. 손가락 두 번 누르기는 OverviewTest에서 확인한다. */
+    private fun answer() {
+        rule.onAllNodes(SemanticsMatcher("답변 쓰기") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "답변 쓰기" })[0]
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
+        rule.waitForIdle()
+    }
     private fun picture(name: String) { rule.onNode(hasContentDescription(name) and hasClickAction()).performClick(); rule.waitForIdle() }
     private fun field(label: String) = rule.onNode(hasContentDescription(label) and hasSetTextAction())
     private fun shot(name: String) { rule.waitForIdle(); photo(name) }
+    private fun checkTitleGap(title: String, info: String) {
+        // 펼친 종이 밑의 카드나 본문 입력칸에 같은 이름이 있을 수 있다.
+        fun bounds(value: String, sibling: String) = rule.onAllNodes(
+            hasText(value) and hasAnySibling(hasText(sibling)), useUnmergedTree = true
+        ).onLast().fetchSemanticsNode().boundsInRoot
+        val gap = bounds(info, title).top - bounds(title, info).bottom
+        assertTrue("‘$title’ 아래 설명과의 간격이 $gap 픽셀입니다.", gap > 0)
+    }
+
     private fun photo(name: String) {
         val file = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
         file.outputStream().use { rule.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -95,6 +112,7 @@ class ScreenTest {
         shot("01-빈 서랍장")
         tap("지원서")
         shot("02-빈 지원서 서랍")
+        checkTitleGap("예시로 둘러보기", "지어낸 지원서와 소재를 넣어 봐요")
         tap("새 지원서 쓰기")
         field("어디에 지원하나요?").performTextInput("구름빵집")
         field("예) 콘텐츠 기획").performTextInput("제빵")
@@ -127,7 +145,10 @@ class ScreenTest {
             rule.waitForIdle()
         }
         rule.onNodeWithContentDescription("콩이와 놀기").assertDoesNotExist()
-        tap("PC에서 가져오기")
+        rule.onNodeWithText("PC에서 가져오기").assertDoesNotExist()
+        rule.onNodeWithText("지원서 보기").assertDoesNotExist()
+        shot("홈-첫 지원서")
+        tap("PC 연동, 연동 안 됨")
         rule.onNodeWithText("구글 계정으로 연동").assertExists()
         tap("나중에")
         tap("새 지원서 쓰기")
@@ -152,7 +173,10 @@ class ScreenTest {
         saved()
         rule.onNodeWithText("이어서 쓰기").assertDoesNotExist()
         rule.onNodeWithText("마감 D-3").assertDoesNotExist()
-        tap("보관함")
+        rule.onNodeWithText("보관함").assertDoesNotExist()
+        shot("홈-모두 보관")
+        tap("지원서")
+        tap("보관함 ${app.desk.shelf.projects.count { it.isArchived }}")
         rule.onNodeWithText("달팽이문고").assertExists()
     }
 
@@ -176,7 +200,9 @@ class ScreenTest {
         scenario.recreate()
         rule.waitForIdle()
         field("윗칸 답변").assertDoesNotExist()
-        rule.onNodeWithText("2번 문항 · 0자").assertExists()
+        rule.onNodeWithText("2번 문항 · 0바이트").assertExists()
+        rule.onNodeWithText("지원서 보기").assertDoesNotExist()
+        rule.onNodeWithText("다가오는 마감 없음").assertDoesNotExist()
         shot("홈-빈 문항 이어쓰기")
         tap("이어서 쓰기")
         field("아랫칸 답변").assertExists()
@@ -232,11 +258,14 @@ class ScreenTest {
     @Test fun `소재를 적고 버리고 되돌린다`() {
         tap("소재 창고")
         tap("새 소재 쓰기")
-        field("소재 글").performTextInput("식빵 백 번 굽기\n아흔아홉 번 태웠다.")
+        val notes = "식빵 백 번 굽기\n아흔아홉 번 태웠다. 마지막 한 번은 반죽이 부풀어 오르는 속도에 맞춰 시간을 조절했다.\n\n밀가루 300g을 사용했다."
+        field("소재 글").performTextInput(notes)
+        assertEquals(notes, field("소재 글").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         shot("07-소재 적기")
         tap("저장")
         shot("08-소재 창고")
         assertEquals("식빵 백 번 굽기", saved().materials.single().name)
+        assertEquals(notes, saved().materials.single().notes)
         rule.onNodeWithText("식빵 백 번 굽기").performClick()
         shot("09-소재 고치기")
         tap("버리기")
@@ -248,6 +277,25 @@ class ScreenTest {
         // 아무것도 쓰지 않은 종이는 남지 않는다.
         tap("새 소재 쓰기"); tap("취소")
         assertEquals(1, saved().materials.size)
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi", fontScale = 1.3f)
+    fun `작은 화면에서 긴 스펙의 제목과 종류를 서랍과 휴지통에서 보여 준다`() {
+        val name = "지역 독서문화 기획자 심화 과정"
+        val spec = Spec.new(SpecKind.Edu, 1).edit(mapOf("name" to name, "hours" to "120시간"), 1)
+        rule.runOnUiThread { app.desk.put(spec) }
+        tap("자격·스펙")
+        shot("스펙-긴 제목")
+        checkTitleGap(name, spec.kind.label)
+        tap(name)
+        shot("스펙-긴 제목 상세")
+        checkTitleGap(name, spec.kind.label)
+        tap("버리기")
+        rule.waitUntil(5_000) { app.desk.shelf.trash.isNotEmpty() }
+        tap("서랍 닫기")
+        picture("휴지통, 1개")
+        shot("휴지통-긴 제목")
+        checkTitleGap(name, "스펙")
     }
 
     @Test fun `스펙을 적는다`() {
@@ -286,6 +334,8 @@ class ScreenTest {
         rule.onNodeWithText("답변과 소재 찾기").performClick()
         field("기억나는 말을 적어 보세요").performTextInput("질문")
         shot("$prefix-8-찾기")
+        val first = app.desk.shelf.search("질문").first()
+        checkTitleGap(first.title, first.text)
     }
 
     @Test fun `예시를 둘러본다`() {
@@ -444,6 +494,8 @@ class ScreenTest {
         hub.publish("9.9.9", 999, apk, sha256 = "0".repeat(64))
         if (BuildConfig.DEBUG) assertTrue(!app.update.on)
         val authority = "${app.packageName}.files"
+        // 앞선 공유 시험의 임시 폴더 대신 이번 앱의 manifest와 캐시 경로를 등록한다.
+        Robolectric.setupContentProvider(androidx.core.content.FileProvider::class.java)
         // AndroidX FileProvider는 경계를 '/'로 검사한다. Windows에서만 파일 주소를 대신 발급한다.
         if (File.separatorChar == '\\') {
             val dir = File(app.cacheDir, "update").canonicalFile

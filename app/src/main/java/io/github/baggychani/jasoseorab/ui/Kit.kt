@@ -87,7 +87,7 @@ fun Modifier.press(enabled: Boolean = true, label: String? = null, onClick: (Rec
         .clickable(touch, null, enabled, label, Role.Button) { onClick(place.rect) }
 }
 
-private fun Modifier.focusRing(on: Boolean) = if (!on) this else drawBehind {
+internal fun Modifier.focusRing(on: Boolean) = if (!on) this else drawBehind {
     val w = 3.dp.toPx()
     drawRoundRect(Crayon.Focus, Offset(-w, -w), Size(size.width + 2 * w, size.height + 2 * w), CornerRadius(10.dp.toPx()), Stroke(w))
 }
@@ -95,7 +95,11 @@ private fun Modifier.focusRing(on: Boolean) = if (!on) this else drawBehind {
 @Composable
 fun RowScope.Btn(text: String, @DrawableRes art: Int = R.drawable.btn_cream, enabled: Boolean = true, onClick: () -> Unit) =
     Box(Modifier.weight(1f, fill = false).widthIn(max = 170.dp).fillMaxWidth().height(if (LocalNeat.current) 44.dp else 54.dp).press(enabled) { onClick() }.art(art).padding(horizontal = 10.dp), Alignment.Center) {
-        FitTxt(text, hand(19.0, 1.1), color = if (art == R.drawable.btn_blue) Crayon.Cream else Crayon.Ink)
+        FitTxt(text, hand(19.0, 1.1), color = when (art) {
+            R.drawable.btn_blue -> Crayon.Cream
+            R.drawable.btn_yellow -> Crayon.FixedInk
+            else -> Crayon.Ink
+        })
     }
 
 /** 글씨만 있는 버튼 */
@@ -132,9 +136,6 @@ fun BoxScope.Drop(hide: () -> Unit, items: List<Pair<String, () -> Unit>>) {
     }
 }
 
-/** 문항과 답변 사이. 바탕이나 선 없이, 답변 안의 문단 사이보다 넓게 비워 구분한다. */
-val AskGap = 44.dp
-
 /** 누르면 고르는 창이 뜨는 칸 */
 @Composable
 fun Pick(text: String, label: String, modifier: Modifier = Modifier, hint: String = "눌러서 고르기", onClick: () -> Unit) =
@@ -148,7 +149,7 @@ fun Tag(text: String, modifier: Modifier = Modifier, @DrawableRes art: Int = R.d
     if (LocalNeat.current) Txt(text, plain(16.0, 1.3, 700), modifier.padding(horizontal = 4.dp), lines = 1,
         color = when (art) { R.drawable.tag_orange -> Crayon.Over; R.drawable.tag_blue -> Crayon.Blue; else -> Crayon.Soft })
     else Box(modifier.size(width, height).art(art).padding(horizontal = 6.dp), Alignment.Center) {
-        FitTxt(text, hand(16.0, 1.1), color = if (art == R.drawable.tag_blue) Crayon.Cream else Crayon.Ink)
+        FitTxt(text, hand(16.0, 1.1), color = if (art == R.drawable.tag_blue) Crayon.Cream else Crayon.FixedInk)
     }
 
 /** 여럿 중 하나를 고르는 쪽지들 */
@@ -169,7 +170,7 @@ fun <T> Choices(items: List<T>, picked: T, label: (T) -> String, modifier: Modif
 fun StripButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, height: Dp = 76.dp, hint: String = "", onClick: (Rect) -> Unit) =
     Column(modifier.fillMaxWidth().height(height).press(enabled) { onClick(it) }.art(R.drawable.strip).padding(horizontal = 20.dp), Arrangement.Center) {
         Txt(text, hand(21.0), color = Crayon.Ink, lines = 1)
-        if (hint.isNotEmpty()) Txt(hint, plain(14.0, 1.4, 600), color = Crayon.Soft, lines = 1)
+        if (hint.isNotEmpty()) Txt(hint, plain(14.0, 1.4, 600), Modifier.padding(top = TitleInfoGap), color = Crayon.Soft, lines = 1)
     }
 
 /** 새로 쓰는 버튼. 입력칸으로 보이지 않게 선명한 노란 종이에 더하기 표시를 단다. */
@@ -177,13 +178,14 @@ fun StripButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = 
 fun NewButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, inner: Modifier = Modifier, onClick: (Rect) -> Unit) =
     Row(modifier.fillMaxWidth().height(76.dp).press(enabled) { onClick(it) }.art(R.drawable.strip_yellow).then(inner).padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Box(Modifier.size(34.dp).drawBehind {
-            drawOval(Crayon.Blue); drawOval(Crayon.Ink, style = Stroke(2.5.dp.toPx()))
+            drawOval(Crayon.FixedBlue); drawOval(Crayon.FixedInk, style = Stroke(2.5.dp.toPx()))
             val c = center; val r = 8.dp.toPx()
             for (d in listOf(Offset(r, 0f), Offset(0f, r))) drawLine(Crayon.Cream, c - d, c + d, 3.5.dp.toPx(), StrokeCap.Round)
         })
-        Txt(text, hand(22.0), color = Crayon.Ink, lines = 1)
+        Txt(text, hand(22.0), color = Crayon.FixedInk, lines = 1)
     }
 
+@Composable
 fun Modifier.dashedLine(color: Color = Crayon.Line) = drawBehind {
     drawLine(color, Offset(0f, size.height), Offset(size.width, size.height), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())))
 }
@@ -194,10 +196,14 @@ fun Paper(
     state: TextFieldState, placeholder: String, style: TextStyle, modifier: Modifier = Modifier, label: String = placeholder, single: Boolean = false,
     keyboard: KeyboardOptions = KeyboardOptions.Default, input: InputTransformation? = null, padding: PaddingValues = PaddingValues(),
     scroll: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
+    prose: Boolean = false,
 ) {
     val ink = LocalInk.current
     BasicTextField(
-        state, modifier.semantics { contentDescription = label }, textStyle = style.copy(color = ink), keyboardOptions = keyboard, inputTransformation = input, outputTransformation = if (single) null else KeepWords,
+        state, modifier.semantics { contentDescription = label },
+        textStyle = if (prose) style.forProse(ink) else style.copy(color = ink),
+        keyboardOptions = keyboard, inputTransformation = input,
+        outputTransformation = if (single || prose) null else KeepWords,
         scrollState = scroll,
         lineLimits = if (single) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(), cursorBrush = SolidColor(if (ink == Crayon.Ink) Crayon.Blue else ink),
         decorator = { field ->
@@ -222,22 +228,24 @@ fun OnEdit(vararg states: TextFieldState, change: () -> Unit) {
     }
 }
 
-/** 이름표와 쓰는 칸 한 줄 */
+/** 52dp 줄 안에 44dp 선택 칸도 들어가게 위아래로 4dp씩 둔다. */
 @Composable
 fun Line(label: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}, content: @Composable () -> Unit) =
     Row(modifier.fillMaxWidth().dashedLine().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Txt(label, hand(16.0, 1.2), Modifier.widthIn(min = 84.dp, max = 110.dp).padding(end = 8.dp), color = Crayon.Blue)
-        Box(Modifier.weight(1f).padding(vertical = 8.dp)) { content() }
+        Box(Modifier.weight(1f).padding(vertical = 4.dp)) { content() }
         trailing()
     }
 
 /** 문항 번호 */
 @Composable
-fun Number(n: Int, modifier: Modifier = Modifier, art: Color = Crayon.Yellow, size: Dp = 26.dp) =
+fun Number(n: Int, modifier: Modifier = Modifier, art: Color = Crayon.Yellow, size: Dp = 26.dp) {
+    val fill = if (art == Crayon.Blue) Crayon.FixedBlue else art
     Box(modifier.size(size).drawBehind {
         // 가로로 넘기는 줄에서도 테두리가 잘리지 않게 칸 안쪽에 그린다.
         val line = 2.5.dp.toPx()
         val at = Offset(line / 2, line / 2)
         val oval = Size(this.size.width - line, this.size.height - line)
-        drawOval(art, at, oval); drawOval(Crayon.Ink, at, oval, style = Stroke(line))
-    }, Alignment.Center) { FitTxt("$n", written(size.value * .58, 1.0), color = if (art == Crayon.Blue) Crayon.Cream else Crayon.Ink) }
+        drawOval(fill, at, oval); drawOval(Crayon.FixedInk, at, oval, style = Stroke(line))
+    }, Alignment.Center) { FitTxt("$n", written(size.value * .58, 1.0), color = if (fill == Crayon.FixedBlue) Crayon.Cream else Crayon.FixedInk) }
+}

@@ -60,7 +60,7 @@ private fun differing(text: String, other: String) = buildAnnotatedString {
     var tail = text.commonSuffixWith(other).length.coerceAtMost(minOf(text.length, other.length) - head)
     while (head > 0 && !text[head - 1].isWhitespace()) head--
     while (tail > 0 && !text[text.length - tail].isWhitespace()) tail--
-    if (head < text.length - tail && head + tail > 0) addStyle(SpanStyle(background = Color(0xFFFFD873)), head, text.length - tail)
+    if (head < text.length - tail && head + tail > 0) addStyle(SpanStyle(color = Crayon.FixedInk, background = Color(0xFFFFD873)), head, text.length - tail)
 }
 
 @Composable
@@ -70,7 +70,8 @@ fun ColumnScope.ChoosePage(desk: Desk, link: PcLink, key: String) {
     val gone = ask.reason == Ask.Reason.Gone; val locked = ask.locked
     Grab {
         Txt(if (gone) "핸드폰의 글을 살릴까요?" else "어느 글로 할까요?", hand(27.0), Modifier.semantics { heading() })
-        Txt(listOf(ask.name, ask.question, ask.label).filter(String::isNotBlank).joinToString(" · "), plain(15.0, 1.5), lines = 3)
+        Txt(listOf(ask.name, ask.question, ask.label).filter(String::isNotBlank).joinToString(" · "),
+            plain(15.0, 1.5), Modifier.padding(top = TitleInfoGap), lines = 3)
     }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
         when (ask.reason) {
@@ -95,5 +96,5 @@ fun ColumnScope.ChoosePage(desk: Desk, link: PcLink, key: String) {
 @Composable
 private fun Side(title: String, text: String, other: String, art: Int) = Column(Modifier.fillMaxWidth().dashedLine().padding(vertical = 10.dp)) {
     Tag(title, Modifier.padding(bottom = 8.dp), art, 136.dp, 36.dp)
-    if (text.isEmpty()) Txt("비어 있어요.", plain(16.0), color = Crayon.Faint) else Txt(remember(text, other) { differing(text, other) }, plain(16.0, 1.75))
+    if (text.isEmpty()) Txt("비어 있어요.", plain(16.0), color = Crayon.Faint) else Prose(remember(text, other) { differing(text, other) }, plain(16.0, 1.75))
 }

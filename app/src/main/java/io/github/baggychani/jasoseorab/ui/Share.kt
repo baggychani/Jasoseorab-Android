@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -17,7 +18,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
-import io.github.baggychani.jasoseorab.core.JasoseoFile
 import io.github.baggychani.jasoseorab.core.Project
 import java.io.File
 
@@ -27,15 +27,23 @@ fun Context.copy(text: String) {
     if (Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(this, "복사했어요", android.widget.Toast.LENGTH_SHORT).show()
 }
 
-/** PC판이 여는 .jasoseo 파일을 만들어 카카오톡, 드라이브 같은 앱으로 넘긴다. */
-fun Context.shareProject(p: Project) {
-    val dir = File(cacheDir, "share").apply { deleteRecursively(); mkdirs() }
-    val name = p.name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().take(60).ifEmpty { "지원서" }
-    val file = File(dir, "$name.jasoseo").apply { writeText(JasoseoFile.write(p)) }
-    val uri = FileProvider.getUriForFile(this, "$packageName.files", file)
-    val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    send.clipData = ClipData.newRawUri(file.name, uri)
-    startActivity(Intent.createChooser(send, file.name))
+/** 다른 앱에서 아직 읽는 중인 파일을 덮어쓰지 않도록 공유마다 별도 파일을 쓴다. */
+internal fun Context.projectShareIntent(
+    project: Project,
+    format: ExportFormat,
+    contentUri: (File, String) -> Uri = { file, name -> FileProvider.getUriForFile(this, "$packageName.files", file, name) },
+): Intent {
+    val dir = File(cacheDir, "share").apply { mkdirs() }
+    val yesterday = System.currentTimeMillis() - 86_400_000L
+    dir.listFiles()?.filter { it.isFile && it.lastModified() < yesterday }?.forEach { it.delete() }
+    val name = project.exportName(format)
+    val file = File.createTempFile("export-", ".${format.extension}", dir)
+    file.outputStream().use { project.writeExport(format, it) }
+    val uri = contentUri(file, name)
+    val send = Intent(Intent.ACTION_SEND).setType(format.mime).putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri(name, uri)
+    return Intent.createChooser(send, name)
 }
 
 /** 찾는 말에 노란 색연필을 긋는다. */
@@ -43,7 +51,7 @@ fun marked(text: String, query: String): AnnotatedString = buildAnnotatedString 
     append(text)
     for (word in query.split(Regex("\\s+")).filter(String::isNotEmpty)) {
         var at = text.indexOf(word, ignoreCase = true)
-        while (at >= 0) { addStyle(SpanStyle(background = androidx.compose.ui.graphics.Color(0xFFFFD873)), at, at + word.length); at = text.indexOf(word, at + word.length, ignoreCase = true) }
+        while (at >= 0) { addStyle(SpanStyle(color = Crayon.FixedInk, background = androidx.compose.ui.graphics.Color(0xFFFFD873)), at, at + word.length); at = text.indexOf(word, at + word.length, ignoreCase = true) }
     }
 }
 

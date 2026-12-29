@@ -73,10 +73,27 @@ class PcFormatTest {
         assertFalse(Deadline.isValid("2027-02-28T9:3"))
     }
 
+    @Test fun `기본 분량이 제한 없음이어도 공고에 적힌 문항별 제한을 보존한다`() {
+        val base = Limit(LimitUnit.None, max = 0)
+        val questions = listOf("지원 동기", "활동 계획 (500자 이내)").map {
+            Question.new(it, parseLimit(it, base))
+        }
+        val original = Project.new("느티나무재단", "", "", base, questions)
+        val reopened = Project(parseJson(original.json.stringify(2)) as JsonObject)
+        assertEquals(base, reopened.defaultLimit)
+        assertEquals(base, reopened.limitOf(reopened.questions.first()))
+        assertEquals(Limit(LimitUnit.Chars, max = 500), reopened.limitOf(reopened.questions.last()))
+    }
+
     @Test fun `분량을 한 줄로 보여 준다`() {
         assertEquals("3 / 700자", Limit(LimitUnit.Chars, max = 700).progress("가나다"))
         assertEquals("9 / 1,000바이트", Limit().progress("가나다"))
         assertEquals("3자", Limit(LimitUnit.None).progress("가나다"))
+        assertEquals("7바이트", Limit().measuredText("가 나"))
+        assertEquals("2자", Limit(LimitUnit.CharsNoSpace).measuredText("가 나"))
+        assertEquals("3 / 500자 이상", Limit(LimitUnit.Chars, min = 500, max = 0).progress("가나다"))
+        assertEquals("2 / 300~500자", Limit(LimitUnit.CharsNoSpace, min = 300, max = 500).progress("가 나"))
+        assertEquals("9 / 500~1,500바이트", Limit(min = 500, max = 1500).progress("가나다"))
         assertTrue(Limit(LimitUnit.Chars, max = 2).isOver("가나다"))
         assertFalse(Limit(LimitUnit.Chars, max = 0).isOver("가나다"))
     }

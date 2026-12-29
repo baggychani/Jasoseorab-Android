@@ -75,10 +75,22 @@ val LocalNeat = compositionLocalOf { false }
 
 /** 색연필로 그린 종이를 바탕에 깐다. 시안의 background-size: 100% 100%와 같다. */
 @Composable
-fun Modifier.art(@DrawableRes id: Int): Modifier {
+fun Modifier.art(@DrawableRes id: Int, extendBottom: Boolean = false): Modifier {
     val image = LocalArt.current[id]
-    return if (LocalNeat.current) neat(id, image)
-        else paint(BitmapPainter(image), sizeToIntrinsics = false, contentScale = ContentScale.FillBounds, colorFilter = airy(id))
+    return if (LocalNeat.current) neat(id, image, extendBottom)
+        else paint(BitmapPainter(image), sizeToIntrinsics = false, contentScale = ContentScale.FillBounds, colorFilter = paperFilter(id))
+}
+
+/** 밤에는 종이를 어둡게 하고 서랍 앞판과 이름표는 색연필 무늬를 남겨 밝기만 낮춘다. */
+@Composable
+internal fun paperFilter(id: Int): ColorFilter? {
+    if (LocalNight.current) when (id) {
+        R.drawable.page, R.drawable.sheet_cream -> return NightPage
+        R.drawable.card, R.drawable.strip, R.drawable.strip_search, R.drawable.btn_cream, R.drawable.note_cream -> return NightCard
+        R.drawable.note_yellow -> return NightNote
+        R.drawable.front_a, R.drawable.front_b, R.drawable.front_c, R.drawable.label -> return NightFront
+    }
+    return airy(id)
 }
 
 /** 노란 종이와 크림색 종이를 조금 밝게 깐다. 파란 종이와 어두운 테두리는 그대로다. */
@@ -89,30 +101,38 @@ internal fun airy(id: Int) = when (id) {
 }
 private val Sunny = brighter(1.03f, 1.04f, 1.09f)
 private val Milky = brighter(1f, 1.012f, 1.05f)
+private val NightPage = brighter(.146f, .178f, .276f)
+private val NightCard = brighter(.20f, .242f, .357f)
+private val NightNote = brighter(.27f, .286f, .46f)
+private val NightFront = brighter(.78f, .78f, .87f)
 private fun brighter(r: Float, g: Float, b: Float) = ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(r, g, b, 1f) })
 
 /** 종이의 안쪽 질감만 옅게 쓴다. 글씨가 올라가는 면의 외곽선은 늘려 그려도 같은 두께다. */
-private fun Modifier.neat(id: Int, texture: ImageBitmap): Modifier {
+@Composable
+private fun Modifier.neat(id: Int, texture: ImageBitmap, extendBottom: Boolean): Modifier {
     val tag = id == R.drawable.tag_yellow || id == R.drawable.tag_orange || id == R.drawable.tag_blue
+    val night = LocalNight.current
+    val filter = if (night) paperFilter(id) else null
     val color = when (id) {
-        R.drawable.tag_blue, R.drawable.btn_blue -> Crayon.Blue
+        R.drawable.tag_blue, R.drawable.btn_blue -> Crayon.FixedBlue
         R.drawable.tag_yellow, R.drawable.strip_yellow, R.drawable.btn_yellow -> Color(0xFFFFD56E)
         R.drawable.tag_orange -> Color(0xFFFFA95B)
-        else -> Crayon.Cream
+        else -> if (night) Crayon.NightPaper else Crayon.Cream
     }
     return drawWithCache {
         val line = if (tag) 1.2.dp.toPx() else 1.5.dp.toPx()
         val inset = line / 2 + 1.dp.toPx()
         val radius = if (tag) 7.dp.toPx() else 10.dp.toPx()
-        val shape = Path().apply { addRoundRect(RoundRect(Rect(inset, inset, size.width - inset, size.height - inset), CornerRadius(radius))) }
+        val bottom = if (extendBottom) size.height + radius + line else size.height - inset
+        val shape = Path().apply { addRoundRect(RoundRect(Rect(inset, inset, size.width - inset, bottom), CornerRadius(radius))) }
         val edge = Stroke(line)
         onDrawBehind {
             drawPath(shape, color)
             clipPath(shape) {
                 drawImage(texture, srcOffset = IntOffset(texture.width / 6, texture.height / 4),
-                    srcSize = IntSize(texture.width * 2 / 3, texture.height / 2), dstSize = size.toIntSize(), alpha = .42f)
+                    srcSize = IntSize(texture.width * 2 / 3, texture.height / 2), dstSize = size.toIntSize(), alpha = .42f, colorFilter = filter)
             }
-            drawPath(shape, Color(0xFF303953), style = edge)
+            drawPath(shape, if (night) Color(0xFF8592B0) else Color(0xFF303953), style = edge)
         }
     }
 }

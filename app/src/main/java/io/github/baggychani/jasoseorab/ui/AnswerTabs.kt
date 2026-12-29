@@ -6,7 +6,6 @@ import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -17,10 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -58,8 +55,12 @@ internal data class AnswerLayout(
         return copy(items = all, pair = sides)
     }
 
-    /** 목록에서 고르면 보고 있던 반대편은 그대로 둔다. 새 탭으로 열 때는 기존 쌍을 잠시 접는다. */
-    fun select(tab: Page.Answer): AnswerLayout {
+    /** 칸 선택은 문항을 확정할 때만 반영한다. 선택 도중 배치가 달라졌다면 다른 칸을 덮지 않는다. */
+    fun select(tab: Page.Answer, replace: Page.Answer? = null): AnswerLayout {
+        if (replace != null) {
+            if (!split || replace !in pair || (tab in pair && tab != replace)) return this
+            return open(tab).copy(pair = pair.map { if (it == replace) tab else it })
+        }
         if (!split || tab in pair) return open(tab)
         val next = open(tab)
         return next.copy(pair = pair.map { if (it == active) tab else it })
@@ -272,10 +273,10 @@ internal class AnswerTabs(val desk: Desk, private val prefs: SharedPreferences, 
         save()
     }
 
-    fun select(tab: Page.Answer) {
+    fun select(tab: Page.Answer, replace: Page.Answer? = null) {
         if (!exists(tab)) return
         flush()
-        layout = layout.select(tab)
+        layout = layout.select(tab, replace)
         save()
     }
 
@@ -330,19 +331,6 @@ internal fun RestoreAnswers(desk: Desk, pages: Pages) {
             activity.requestedOrientation = before
         }
     }
-}
-
-/** 지원서 서랍에 남겨 둔 글. 눌러야 종이를 다시 펼친다. */
-@Composable
-internal fun ResumeAnswers(enabled: Boolean) {
-    val pages = LocalPages.current
-    val tabs = pages.answers
-    val active = tabs.layout.active ?: return
-    val p = tabs.desk.project(active.pid) ?: return
-    val n = p.questions.indexOfFirst { it.id == active.qid } + 1
-    if (n == 0) return
-    val hint = listOfNotNull("보관 중".takeIf { p.isArchived }, "${p.name} · ${n}번").joinToString(" · ")
-    StripButton("이어서 쓰기", Modifier.padding(bottom = 10.dp), enabled, 68.dp, hint) { pages.open(active, it) }
 }
 
 /** 자판이 올라오거나 편집 칸을 옮길 때도 문항별 커서와 스크롤을 남긴다. */

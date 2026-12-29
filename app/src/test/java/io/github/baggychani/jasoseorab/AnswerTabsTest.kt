@@ -52,6 +52,22 @@ class AnswerTabsTest {
         assertEquals(restored.copy(pair = listOf(c, a), active = a), right)
     }
 
+    @Test fun `두 칸 중 고른 칸만 교체하며 같은 문항을 양쪽에 배치하지 않는다`() {
+        val both = AnswerLayout().open(a).open(b, beside = true).resize(.63f)
+        val bottom = both.select(c, replace = b)
+        assertEquals(listOf(a, c), bottom.visible)
+        assertEquals(c, bottom.active)
+        assertEquals(listOf(a, b, c), bottom.items)
+        assertEquals(.63f, bottom.share)
+        val top = bottom.select(b, replace = a)
+        assertEquals(listOf(b, c), top.visible)
+        assertEquals(b, top.active)
+        assertEquals(top.items, bottom.items)
+        assertEquals(top, top.select(c, replace = b))
+        assertEquals(top, top.select(d, replace = a))
+        assertEquals(top.copy(active = c), top.select(c, replace = c))
+    }
+
     @Test fun `꺼진 뒤에는 본문 없이 문항별 선택과 스크롤을 복원하고 사라진 문항만 뺀다`() {
         val layout = AnswerLayout().open(a).open(b).open(c).open(a, beside = true).resize(.65f)
         val saved = AnswerSession(layout, mapOf(a to AnswerPosition(1, 5, 53), c to AnswerPosition(7, 3, 24)), true)

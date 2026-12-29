@@ -47,7 +47,7 @@ fun ColumnScope.UpdatePage(update: Update) {
     val done = update.done
     Grab {
         Txt("새 버전이 나왔어요", hand(27.0), Modifier.semantics { heading() })
-        Txt("자소서랍 ${release.version}", plain(15.0), color = Crayon.Soft)
+        Txt("자소서랍 ${release.version}", plain(15.0), Modifier.padding(top = TitleInfoGap), color = Crayon.Soft)
     }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp), Arrangement.spacedBy(12.dp)) { Items(release.news) }
     // 바뀐 점이 길어도, 받는 모습과 이유는 버튼 바로 위에서 늘 보인다.
@@ -55,11 +55,13 @@ fun ColumnScope.UpdatePage(update: Update) {
         val trouble = update.trouble
         if (done != null) Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(6.dp)) {
             Txt(if (done < release.size) "받는 중이에요  ${done * 100 / release.size}%" else "받은 파일을 확인하고 있어요", plain(15.0, weight = 700), color = Crayon.Blue)
+            val track = Crayon.Line.copy(alpha = .4f)
+            val outline = Crayon.Ink
             Box(Modifier.fillMaxWidth().height(14.dp).drawBehind {
                 val round = CornerRadius(size.height / 2)
-                drawRoundRect(Crayon.Line.copy(alpha = .4f), cornerRadius = round)
+                drawRoundRect(track, cornerRadius = round)
                 if (done > 0) drawRoundRect(Crayon.Yellow, size = Size((size.width * done / release.size).coerceAtLeast(size.height), size.height), cornerRadius = round)
-                drawRoundRect(Crayon.Ink, cornerRadius = round, style = Stroke(2.dp.toPx()))
+                drawRoundRect(outline, cornerRadius = round, style = Stroke(2.dp.toPx()))
             })
         } else if (trouble != null) Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(4.dp)) {
             val (what, help) = trouble.words()
@@ -87,7 +89,7 @@ fun ColumnScope.NewsPage(update: Update) {
 
 @Composable
 private fun Items(news: List<News>) {
-    for (item in news) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
+    for (item in news) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TitleInfoGap)) {
         Txt(item.title, hand(20.0))
         if (item.text.isNotBlank()) Txt(item.text, plain(15.0))
     }

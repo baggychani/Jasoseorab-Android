@@ -98,7 +98,7 @@ fun rememberParts(text: String) = remember { Parts(text) }
 @Composable
 fun PartsPaper(parts: Parts, link: PcLink, owner: String, placeholder: String, style: TextStyle, label: String, modifier: Modifier = Modifier) = Column(Modifier.fillMaxWidth()) {
     for ((part, state) in parts.rows) when (part) {
-        is Part.Words -> Paper(state!!, if (parts.plain) placeholder else if (part.spare) "이어서 쓰기" else "", style, modifier.fillMaxWidth(), label = label)
+        is Part.Words -> Paper(state!!, if (parts.plain) placeholder else if (part.spare) "이어서 쓰기" else "", style, modifier.fillMaxWidth(), label = label, prose = true)
         is Part.Embed -> Embedded(link, owner, part)
     }
 }

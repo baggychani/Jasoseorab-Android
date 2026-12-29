@@ -72,8 +72,9 @@ fun ColumnScope.AppMenuPage(desk: Desk, link: PcLink, id: String) {
     val p = desk.project(id) ?: return Gone()
     Grab {
         Txt(p.name, hand(25.0), Modifier.semantics { heading() }, lines = 2)
-        val state = when { p.isArchived -> "보관 중"; p.pinned -> "맨 위에 고정됨"; else -> "" }
-        Txt(listOf(state, p.role, p.status.label).filter(String::isNotBlank).joinToString(" · "), plain(14.5), color = Crayon.Soft, lines = 2)
+        val state = if (p.isArchived) "보관 중" else ""
+        Txt(listOf(state, p.role, p.status.label).filter(String::isNotBlank).joinToString(" · "), plain(14.5),
+            Modifier.padding(top = TitleInfoGap), color = Crayon.Soft, lines = 2)
     }
     val ready = !desk.receiving && !sheet.leaving
     Body(Modifier.verticalScroll(rememberScrollState())) {
@@ -90,8 +91,6 @@ fun ColumnScope.AppMenuPage(desk: Desk, link: PcLink, id: String) {
             moveProject(desk, link, p)
             pages.close(sheet)
         }
-        Txt(if (p.isArchived) "보관을 해제하면 지원서 서랍에 다시 나타나요." else "보관한 지원서는 보관함에서 열고 고칠 수 있어요. 마감 알림은 오지 않아요.",
-            plain(14.0), Modifier.fillMaxWidth().padding(top = 6.dp), color = Crayon.Soft, align = TextAlign.Center)
     }
     Acts { Btn("닫기", R.drawable.btn_blue) { pages.close(sheet) } }
 }
@@ -149,7 +148,7 @@ fun ColumnScope.ArchivePage(desk: Desk, link: PcLink) {
                 Row(Modifier.fillMaxWidth().dashedLine().padding(vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).press { pages.open(Page.App(p.id), it) }) {
                         Txt(marked(p.name, query), hand(21.0), lines = 2)
-                        Txt(marked(info, query), plain(14.0), lines = 2)
+                        Txt(marked(info, query), plain(14.0), Modifier.padding(top = TitleInfoGap), lines = 2)
                         Txt("${date.year}. ${date.monthValue}. ${date.dayOfMonth}. 보관", plain(13.0), color = Crayon.Soft)
                     }
                     Link("보관 해제", Modifier.semantics { contentDescription = "${p.name} 보관 해제" }, enabled = !desk.receiving) { moveProject(desk, link, p) }

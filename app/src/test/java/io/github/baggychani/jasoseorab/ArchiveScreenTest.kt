@@ -4,9 +4,11 @@ import android.app.NotificationManager
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -104,6 +106,8 @@ class ArchiveScreenTest {
         rule.onNodeWithText("보관한 지원서가 없어요.").assertExists()
         tap("닫기")
         menu()
+        rule.onNodeWithText("보관한 지원서는", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("마감 알림은 오지 않아요.", substring = true).assertDoesNotExist()
         shot("보관-1-지원서 메뉴")
         tap("정보 고치기")
         rule.onNodeWithText("지원 정보").assertExists()
@@ -111,8 +115,20 @@ class ArchiveScreenTest {
         menu()
         tap("맨 위에 고정")
         assertTrue(saved().pinned)
+        val pinned = hasStateDescription("맨 위에 고정됨")
+        rule.onNode(pinned and hasText(p.name) and hasClickAction()).assertExists()
+        rule.onNode(pinned and hasText("답변 1/1")).assertExists()
+        rule.onNodeWithText("고정 ·", substring = true).assertDoesNotExist()
+        val title = rule.onNode(hasAnyAncestor(pinned) and hasText(p.name), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val info = rule.onNode(hasAnyAncestor(pinned) and hasText(p.role, substring = true), useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("지원서 이름과 직무 사이에 여백이 있어야 합니다.", info.top > title.bottom)
+        shot("보관-3-고정한 지원서")
         menu()
         rule.onNodeWithText("고정 풀기").assertExists()
+        rule.onNodeWithText("맨 위에 고정됨", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("보관한 지원서는", substring = true).assertDoesNotExist()
         tap("보관하기")
         assertTrue(saved().isArchived)
         assertTrue(board.allNotifications.isEmpty())
@@ -121,6 +137,7 @@ class ArchiveScreenTest {
         tap("서랍 닫기")
         rule.onNodeWithText("구름빵집").assertDoesNotExist()
         tap("지원서")
+        shot("보관-4-모두 보관한 서랍")
         tap("보관함 1")
         val search = rule.onNode(hasContentDescription("보관한 지원서 찾기") and hasSetTextAction())
         search.performTextReplacement("다른 회사")
@@ -128,8 +145,12 @@ class ArchiveScreenTest {
         search.performTextReplacement("구름 ${due.year} 제빵 동기 새벽")
         rule.waitForIdle()
         shot("보관-2-보관함 검색")
+        val archivedName = rule.onNodeWithText(p.name, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val archivedInfo = rule.onNodeWithText("${due.year}년 · 제빵 · 작성 중", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("보관함에서도 지원서 이름과 직무 사이에 여백이 있어야 합니다.", archivedInfo.top > archivedName.bottom)
         tap("구름빵집")
-        rule.onNodeWithText("보관 중").assertExists()
+        rule.onNode(hasStateDescription("보관 중")).assertExists()
         rule.onNodeWithText("매일 새벽에 반죽을 배웠어요.").assertExists()
         tap("닫기")
         tap("보관 해제")
@@ -138,8 +159,10 @@ class ArchiveScreenTest {
         assertEquals("매일 새벽에 반죽을 배웠어요.", saved().questions.single().content)
         tap("닫기")
         rule.onNodeWithText("1곳").assertExists()
+        rule.onNode(pinned and hasText(p.name)).assertExists()
         menu()
         tap("고정 풀기")
         assertFalse(saved().pinned)
+        rule.onNode(pinned).assertDoesNotExist()
     }
 }

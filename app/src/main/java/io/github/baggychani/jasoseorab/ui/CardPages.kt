@@ -83,6 +83,7 @@ fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Upda
     Page.Drive -> DrivePage(desk, link)
     Page.Update -> UpdatePage(update)
     Page.News -> NewsPage(update)
+    Page.Appearance -> AppearancePage()
     is Page.Choose -> ChoosePage(desk, link, page.key)
     is Page.Look -> LookPage(link, page)
 }
@@ -113,11 +114,11 @@ fun ColumnScope.NotePage(desk: Desk, link: PcLink, page: Page.Note) {
         else Paper(title, "제목", hand(27.0), Modifier.fillMaxWidth().semantics { heading() }, label = "제목", single = true)
     }
     // 종이의 빈 곳 어디를 눌러도 이어 쓸 수 있게, 쓰는 칸이 남은 자리를 모두 차지한다.
-    if (old.isEmpty() && notes.plain) Paper(notes.states[0], "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.weight(1f).fillMaxWidth().focusRequester(body), label = "소재 글", padding = PaddingValues(horizontal = 26.dp))
+    if (old.isEmpty() && notes.plain) Paper(notes.states[0], "한 줄만 적어도 돼요", plain(17.0, 1.75), Modifier.weight(1f).fillMaxWidth().focusRequester(body), label = "소재 글", prose = true, padding = PaddingValues(horizontal = 26.dp))
     else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp)) {
         PartsPaper(notes, link, "mat_${page.id}", "한 줄만 적어도 돼요", plain(17.0, 1.75), "소재 글", if (notes.plain) Modifier.heightIn(min = 120.dp).focusRequester(body) else Modifier)
         for ((_, label, state) in old) {
-            Txt(label, hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = Crayon.Blue)
+            Txt(label, hand(16.0), Modifier.padding(top = 14.dp, bottom = TitleInfoGap), color = Crayon.Blue)
             PartsPaper(state, link, "mat_${page.id}", "비어 있음", plain(16.0, 1.7), label)
         }
     }
@@ -168,7 +169,7 @@ fun ColumnScope.SpecPage(desk: Desk, link: PcLink, id: String) {
     DisposableEffect(Unit) { onDispose { now()?.let(desk::tidy) } }
     Grab {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(TitleInfoGap)) {
                 Txt(spec["name"].ifBlank { kind.label }, hand(27.0), Modifier.semantics { heading() }, lines = 2)
                 if (spec["name"].isNotBlank()) Txt(kind.label, plain(14.0), color = Crayon.Soft)
             }
@@ -191,7 +192,7 @@ fun ColumnScope.SpecPage(desk: Desk, link: PcLink, id: String) {
                 }
             }
         }
-        Txt("메모", hand(16.0), Modifier.padding(top = 14.dp, bottom = 4.dp), color = Crayon.Blue)
+        Txt("메모", hand(16.0), Modifier.padding(top = 14.dp, bottom = TitleInfoGap), color = Crayon.Blue)
         Paper(notes, kind.notes, plain(16.0, 1.6), Modifier.fillMaxWidth().heightIn(min = 80.dp), label = "메모")
         val files = link.files["spec_$id"].orEmpty()
         if (files.isNotEmpty()) {
@@ -229,11 +230,11 @@ private fun Junk(desk: Desk, item: TrashItem, modifier: Modifier) {
     Column(modifier.fillMaxWidth().dashedLine().padding(vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Pic(R.drawable.ball, Modifier.size(46.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(TitleInfoGap)) {
                 Txt(item.name, hand(18.0), lines = 2)
                 Txt(what, plain(14.0), color = Crayon.Soft)
             }
-            Box(Modifier.size(90.dp, 44.dp).press { desk.restore(item) }.art(R.drawable.btn_yellow), Alignment.Center) { FitTxt("되돌리기", hand(16.0), color = Crayon.Ink) }
+            Box(Modifier.size(90.dp, 44.dp).press { desk.restore(item) }.art(R.drawable.btn_yellow), Alignment.Center) { FitTxt("되돌리기", hand(16.0), color = Crayon.FixedInk) }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.End) {
             Link(if (sure) "한 번 더 누르면 완전히 지워요" else "완전히 지우기", color = if (sure) Crayon.Over else Crayon.Soft) { if (sure) desk.purge(item) else sure = true }
@@ -262,7 +263,12 @@ fun ColumnScope.FindPage(desk: Desk) {
                 pages.open(when (hit.kind) { HitKind.Answer -> Page.Answer(hit.id, hit.questionId); HitKind.Material -> Page.Note(hit.id); HitKind.Spec -> Page.SpecCard(hit.id) }, it)
             }.padding(vertical = 13.dp)) {
                 Txt(hit.title, hand(18.0, 1.3), lines = 2)
-                if (hit.text.isNotBlank()) Txt(marked(hit.text, query), plain(14.5, 1.55), lines = 3)
+                if (hit.text.isNotBlank()) {
+                    val snippet = marked(hit.text, query)
+                    val belowTitle = Modifier.padding(top = TitleInfoGap)
+                    if (hit.kind == HitKind.Spec) Txt(snippet, plain(14.5, 1.55), belowTitle, lines = 3)
+                    else Prose(snippet, plain(14.5, 1.55), belowTitle, lines = 3)
+                }
                 val current = pages.answers.layout.active
                 if (hit.kind == HitKind.Answer && current != null && current != Page.Answer(hit.id, hit.questionId)) {
                     Link("쓰던 글과 나란히 열기", enabled = !desk.receiving) {
