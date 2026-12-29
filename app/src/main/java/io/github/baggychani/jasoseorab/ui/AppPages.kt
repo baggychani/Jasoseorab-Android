@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -105,7 +106,7 @@ fun ColumnScope.AppPage(desk: Desk, id: String) {
         }
     }
     Acts {
-        Btn("지원서 메뉴") { pages.open(Page.AppMenu(id)) }
+        AppMenuButton(p, true, Modifier.size(54.dp).art(R.drawable.btn_cream))
         Btn("닫기", R.drawable.btn_blue) { pages.close() }
     }
 }

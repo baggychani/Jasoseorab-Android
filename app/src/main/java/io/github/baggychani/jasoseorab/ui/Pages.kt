@@ -87,6 +87,9 @@ sealed interface Page {
     /** 글을 쓰고 고치는 종이. 화면을 가득 채우고, 펼쳐 둔 동안에는 그 밑의 글이 바뀌지 않는다. */
     val edits get() = when (this) { is App, is AppMenu, Archive, Trash, Find, Tools, Drive, PickKind, Update, News, is Choose, is Look -> false; else -> true }
 
+    /** 선을 반듯하게 그리는 종이. 지원서를 읽고 쓰는 동안에는 글만 보이게 한다. */
+    val neat get() = this is App || edits
+
     /** 앱이 뒤에서 꺼졌다 다시 열려도 쓰던 자리로 돌아오게 적어 두는 글. 잠깐 여는 종이는 적지 않는다. */
     fun note(): String? = when (this) {
         is App -> "app/$id"
@@ -240,7 +243,7 @@ private fun GraphicsLayerScope.pose(s: Sheet, h: Float) {
 @Composable
 fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable ColumnScope.(Sheet) -> Unit) {
     pages.focus = LocalFocusManager.current
-    for ((i, sheet) in pages.stack.withIndex()) key(sheet) {
+    for ((i, sheet) in pages.stack.withIndex()) key(sheet) { CompositionLocalProvider(LocalNeat provides sheet.page.neat) {
         val above = pages.stack.drop(i + 1)
         val covered = above.any { !it.leaving }
         val margins = Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime))
@@ -276,7 +279,7 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
                 )
             }
         }
-    }
+    } }
 }
 
 private val Page.small get() = this is Page.PickKind || this is Page.Update || this is Page.News || this is Page.AppMenu

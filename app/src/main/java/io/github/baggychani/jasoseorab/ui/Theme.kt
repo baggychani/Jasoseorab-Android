@@ -1,12 +1,5 @@
 package io.github.baggychani.jasoseorab.ui
 
-import android.content.res.Resources
-import android.graphics.Typeface
-import android.graphics.fonts.Font as AndroidFont
-import android.graphics.fonts.FontFamily as AndroidFontFamily
-import android.os.Build
-import androidx.annotation.FontRes
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -50,19 +43,7 @@ object Crayon {
     val Night = Color(0xFFFFF3D6)
 }
 
-/** PC판처럼 오뮤 다예쁨체에 없는 기호는 히조이체에서 찾는다. */
-internal fun handFontFamily(resources: Resources): FontFamily {
-    // 안드로이드 9에서는 보조 글꼴을 직접 지정할 수 없다.
-    if (Build.VERSION.SDK_INT < 29) return FontFamily(Font(R.font.omyu_pretty))
-    val typeface = Typeface.CustomFallbackBuilder(resources.family(R.font.omyu_pretty))
-        .addCustomFallback(resources.family(R.font.heejoy))
-        .build()
-    return FontFamily(typeface)
-}
-
-@RequiresApi(29)
-private fun Resources.family(@FontRes id: Int) =
-    AndroidFontFamily.Builder(AndroidFont.Builder(this, id).build()).build()
+val Heejoy = FontFamily(Font(R.font.heejoy, FontWeight.SemiBold))
 
 @OptIn(ExperimentalTextApi::class)
 val Pretendard = FontFamily(listOf(500, 600, 700).map {
@@ -73,8 +54,7 @@ val Pretendard = FontFamily(listOf(500, 600, 700).map {
 val LocalInk = compositionLocalOf { Crayon.Ink }
 
 /** 손글씨 제목 */
-@Composable
-fun hand(size: Double, line: Double = 1.25) = TextStyle(fontFamily = LocalArt.current.handFont, fontWeight = FontWeight.Normal, fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Heading)
+fun hand(size: Double, line: Double = 1.25) = TextStyle(fontFamily = Heejoy, fontWeight = FontWeight.SemiBold, fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Heading)
 
 /** 읽고 쓰는 글. 작은 글씨는 색연필 종이 위에서 흐려 보이지 않게 굵게 쓴다. */
 fun plain(size: Double, line: Double = 1.6, weight: Int = if (size < 15) 600 else 500) = TextStyle(fontFamily = Pretendard, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = (size * line).sp, lineBreak = LineBreak.Paragraph)

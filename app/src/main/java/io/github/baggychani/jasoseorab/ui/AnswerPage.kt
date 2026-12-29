@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -129,6 +130,7 @@ fun ColumnScope.AnswerPage(desk: Desk) {
         val short = maxHeight < 420.dp
         val tiny = maxHeight < if (layout.split && !wide) 278.dp else 215.dp
         val drag = remember { TabDrag() }
+        var headed by remember { mutableStateOf(false) }
         Column(Modifier.fillMaxSize()) {
             val top: @Composable ColumnScope.() -> Unit = {
                 if (!tiny) TabStrip(tabs, drag, wide, ::pick)
@@ -139,13 +141,13 @@ fun ColumnScope.AnswerPage(desk: Desk) {
 
             Box(Modifier.weight(1f).fillMaxWidth().place(drag.body)) {
                 if (layout.split) {
-                    SplitAnswers(tabs, wide, tiny, drag.divider, ::request)
+                    SplitAnswers(tabs, wide, tiny, drag.divider, { headed = it }, ::request)
                 } else key(current) {
                     AnswerField(tabs, draft, request(current), "답변", Modifier.fillMaxSize(), split = false)
                 }
                 DropHint(drag, wide)
             }
-            if (!tiny) AnswerTools(tabs, draft, p, q, typing, short, wide, ::request)
+            if (!tiny) AnswerTools(tabs, draft, p, q, typing, short, wide, layout.split && headed, ::request)
         }
     }
 }
@@ -197,7 +199,7 @@ private fun AnswerField(tabs: AnswerTabs, draft: AnswerDraft, request: FocusRequ
 }
 
 @Composable
-private fun SplitAnswers(tabs: AnswerTabs, wide: Boolean, tiny: Boolean, divider: Place, request: (Page.Answer) -> FocusRequester) {
+private fun SplitAnswers(tabs: AnswerTabs, wide: Boolean, tiny: Boolean, divider: Place, headed: (Boolean) -> Unit, request: (Page.Answer) -> FocusRequester) {
     val layout = tabs.layout
     val opened = layout.items.mapNotNull { tabs.desk.project(it.pid) }.distinctBy { it.id }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -206,6 +208,7 @@ private fun SplitAnswers(tabs: AnswerTabs, wide: Boolean, tiny: Boolean, divider
         // 자판이 커도 두 칸 모두 최소 한 줄을 쓸 수 있어야 한다. 원래 비율은 그대로 둔다.
         val compact = tiny || (!wide && maxHeight < 298.dp)
         val showHeading = wide || maxHeight >= 165.dp
+        SideEffect { headed(showHeading) }
         val minimum = if (wide) .3f else (with(LocalDensity.current) { (if (compact) 65.dp else 79.dp).toPx() } / span).coerceAtMost(.5f)
         val share = layout.share.coerceIn(minimum, 1f - minimum)
         val pane: @Composable (Page.Answer, Modifier, String) -> Unit = { tab, modifier, side ->
@@ -307,7 +310,7 @@ private fun CopySelection(tabs: AnswerTabs, draft: AnswerDraft, wide: Boolean, r
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun AnswerTools(tabs: AnswerTabs, draft: AnswerDraft, p: Project, q: Question, typing: Boolean, short: Boolean, wide: Boolean, request: (Page.Answer) -> FocusRequester) {
+private fun AnswerTools(tabs: AnswerTabs, draft: AnswerDraft, p: Project, q: Question, typing: Boolean, short: Boolean, wide: Boolean, counted: Boolean, request: (Page.Answer) -> FocusRequester) {
     val pages = LocalPages.current
     val focus = LocalFocusManager.current
     val limit = p.limitOf(q)
@@ -323,9 +326,10 @@ private fun AnswerTools(tabs: AnswerTabs, draft: AnswerDraft, p: Project, q: Que
         if (tabs.layout.split && !field.selection.collapsed) {
             Row(Modifier.weight(1f)) { CopySelection(tabs, draft, wide, request) }
         } else Column(Modifier.weight(1f)) {
-            Txt(limit.progress(text), hand(19.0), color = if (over) Crayon.Over else Crayon.Ink, lines = 1)
+            // 나란히 쓸 때는 칸마다 제목 옆에 글자 수가 있다.
+            if (!counted) Txt(limit.progress(text), hand(19.0), color = if (over) Crayon.Over else Crayon.Ink, lines = 1)
             if (over) Txt("${format(limit.measure(text) - limit.max)}${limit.suffix} 넘쳤어요", plain(13.5, 1.3, 700), color = Crayon.Over, lines = 1)
-            else if (limit.unit == LimitUnit.CharsNoSpace) Txt("공백 제외", plain(13.5, 1.3), color = Crayon.Soft, lines = 1)
+            else if (!counted && limit.unit == LimitUnit.CharsNoSpace) Txt("공백 제외", plain(13.5, 1.3), color = Crayon.Soft, lines = 1)
         }
         Link("되돌리기", enabled = draft.canUndo) { draft.undo(tabs.desk) }
         Link("다시", enabled = draft.canRedo) { draft.redo(tabs.desk) }

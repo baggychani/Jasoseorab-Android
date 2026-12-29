@@ -205,5 +205,9 @@ fun Line(label: String, modifier: Modifier = Modifier, trailing: @Composable () 
 @Composable
 fun Number(n: Int, modifier: Modifier = Modifier, art: Color = Crayon.Yellow, size: Dp = 26.dp) =
     Box(modifier.size(size).drawBehind {
-        drawOval(art); drawOval(Crayon.Ink, style = Stroke(2.5.dp.toPx()))
+        // 가로로 넘기는 줄에서도 테두리가 잘리지 않게 칸 안쪽에 그린다.
+        val line = 2.5.dp.toPx()
+        val at = Offset(line / 2, line / 2)
+        val oval = Size(this.size.width - line, this.size.height - line)
+        drawOval(art, at, oval); drawOval(Crayon.Ink, at, oval, style = Stroke(line))
     }, Alignment.Center) { FitTxt("$n", hand(size.value * .58, 1.0), color = if (art == Crayon.Blue) Crayon.Cream else Crayon.Ink) }

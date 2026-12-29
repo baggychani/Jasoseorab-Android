@@ -215,7 +215,7 @@ internal fun ColumnScope.AnswerPicker(tabs: AnswerTabs, mode: PickAnswer, dismis
                     tabs.open(tab, beside)
                     dismiss()
                 }.padding(vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                Number(i + 1, art = if (active) Crayon.Blue else Crayon.Yellow, size = 30.dp)
+                Number(i + 1, art = if (active) Crayon.Blue else if (q.isEmpty) Crayon.Cream else Crayon.Yellow, size = 30.dp)
                 Column(Modifier.weight(1f)) {
                     Txt(info, plain(13.5, 1.35), color = Crayon.Soft, lines = 2)
                     Txt(titleOf(q, i), hand(19.0), Modifier.padding(top = 2.dp), lines = 2)
