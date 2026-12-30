@@ -85,7 +85,7 @@ private fun DriveTrouble.words(): Pair<String, String> = when (why) {
     Why.Other -> "지금은 연동할 수 없어요" to "조금 뒤에 다시 눌러 주세요"
 }
 
-private fun whenIs(at: Long): String {
+internal fun whenIs(at: Long): String {
     if (System.currentTimeMillis() - at < 60_000) return "방금 전"
     val time = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
     return time.format(DateTimeFormatter.ofPattern(if (time.toLocalDate() == LocalDate.now()) "오늘 a h:mm" else "M월 d일 a h:mm", Locale.KOREAN))

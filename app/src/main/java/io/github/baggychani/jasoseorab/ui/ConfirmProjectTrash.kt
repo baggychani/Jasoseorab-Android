@@ -31,6 +31,11 @@ internal fun ConfirmUnlink(account: String, unsent: Int, dismiss: () -> Unit, co
 }
 
 @Composable
+internal fun ConfirmRestore(file: String, dismiss: () -> Unit, confirm: () -> Unit) {
+    ConfirmRemoval("이 백업을 되살릴까요?", file, "핸드폰에서 고친 글은 그대로 남아요.", "되살리기", dismiss, confirm)
+}
+
+@Composable
 private fun ConfirmRemoval(
     title: String, name: String, detail: String, action: String, dismiss: () -> Unit, confirm: () -> Unit,
 ) {
