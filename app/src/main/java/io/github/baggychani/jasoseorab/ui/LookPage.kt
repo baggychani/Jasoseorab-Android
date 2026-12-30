@@ -134,7 +134,7 @@ fun sizeOf(bytes: Long) = when { bytes >= 1024 * 1024 -> "%.1fMB".format(bytes /
 private fun why(e: Throwable) = when ((e as? DriveTrouble)?.why) {
     DriveTrouble.Why.Offline -> "인터넷이 되면 보여요"
     DriveTrouble.Why.Login, DriveTrouble.Why.Permission -> "‘PC 연동’에서 다시 허용해 주세요"
-    DriveTrouble.Why.Unsettled -> "PC에서 바뀌었어요. ‘지금 맞추기’를 눌러 주세요"
+    DriveTrouble.Why.Unsettled -> "PC에서 바뀌었어요. ‘PC 연동’에서 동기화해 주세요"
     DriveTrouble.Why.Busy -> "드라이브가 잠시 바빠요"
     else -> "열 수 없는 파일이에요"
 }

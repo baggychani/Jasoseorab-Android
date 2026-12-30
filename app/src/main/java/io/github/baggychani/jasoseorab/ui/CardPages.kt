@@ -1,7 +1,5 @@
 package io.github.baggychani.jasoseorab.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +36,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import io.github.baggychani.jasoseorab.BuildConfig
 import io.github.baggychani.jasoseorab.Desk
 import io.github.baggychani.jasoseorab.PcLink
 import io.github.baggychani.jasoseorab.R
@@ -48,7 +43,6 @@ import io.github.baggychani.jasoseorab.Toast
 import io.github.baggychani.jasoseorab.Update
 import io.github.baggychani.jasoseorab.core.FieldType
 import io.github.baggychani.jasoseorab.core.HitKind
-import io.github.baggychani.jasoseorab.core.ImportResult
 import io.github.baggychani.jasoseorab.core.Material
 import io.github.baggychani.jasoseorab.core.Spec
 import io.github.baggychani.jasoseorab.core.SpecKind
@@ -56,11 +50,7 @@ import io.github.baggychani.jasoseorab.core.TrashItem
 import io.github.baggychani.jasoseorab.core.TrashKind
 import io.github.baggychani.jasoseorab.core.search
 import io.github.baggychani.jasoseorab.core.withId
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.LocalDate
 
 @Composable
@@ -79,7 +69,7 @@ fun ColumnScope.PageContent(sheet: Sheet, desk: Desk, link: PcLink, update: Upda
     is Page.SpecCard -> SpecPage(desk, link, page.id)
     Page.Trash -> TrashPage(desk)
     Page.Find -> FindPage(desk)
-    Page.Tools -> ToolsPage(desk, link)
+    Page.Tools -> BackupPage(desk, link)
     Page.Drive -> DrivePage(desk, link)
     Page.Update -> UpdatePage(update)
     Page.News -> NewsPage(update)
@@ -281,60 +271,4 @@ fun ColumnScope.FindPage(desk: Desk) {
     }
     Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
     LaunchedEffect(Unit) { while (sheet.t.isRunning) delay(30); runCatching { focus.requestFocus() } }
-}
-
-// ---------- 백업 ----------
-@Composable
-fun ColumnScope.ToolsPage(desk: Desk, link: PcLink) {
-    val pages = LocalPages.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<Result<ImportResult>?>(null) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        busy = true
-        scope.launch {
-            result = runCatching {
-                val copy = File.createTempFile("import-", ".zip", context.cacheDir)
-                try {
-                    withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { input -> copy.outputStream().use(input::copyTo) } }
-                    link.importBackup(copy).getOrThrow()
-                } finally { copy.delete() }
-            }
-            busy = false
-        }
-    }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) scope.launch { desk.toast = Toast(if (desk.exportBackup { context.contentResolver.openOutputStream(uri) }) "백업 파일을 만들었어요" else "백업 파일을 만들지 못했어요") }
-    }
-    Grab { Txt("백업", hand(29.0), Modifier.semantics { heading() }) }
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 26.dp), Arrangement.spacedBy(8.dp)) {
-        Txt("파일로 남겨 두기", hand(20.0))
-        Txt("지원서와 소재, 스펙은 물론 지난 글과 휴지통까지 한 파일에 담아요.", plain(15.0))
-        StripButton("백업 파일 만들기", enabled = !busy, height = 62.dp) { save.launch("자소서랍 핸드폰 백업 ${LocalDate.now()}.zip") }
-        Txt("백업에서 되살리기", hand(20.0), Modifier.padding(top = 14.dp))
-        Txt("지금 핸드폰에 없는 글을 되살려요. 핸드폰에서 고친 글은 덮어쓰지 않아요.", plain(15.0))
-        StripButton(if (busy) "되살리는 중이에요" else "백업 파일 고르기", enabled = !busy, height = 62.dp) { pick.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
-        result?.fold({ r ->
-            val parts = listOfNotNull(
-                r.added.takeIf { it > 0 }?.let { "새로 넣은 것 ${it}개" },
-                r.updated.takeIf { it > 0 }?.let { "고친 것 ${it}개" },
-                r.removed.takeIf { it > 0 }?.let { "휴지통으로 옮긴 것 ${it}개" },
-                r.restoredTrash.takeIf { it > 0 }?.let { "휴지통에 되살린 것 ${it}개" },
-                r.restoredVersions.takeIf { it > 0 }?.let { "되살린 지원서 사본 ${it}개" },
-            )
-            Txt(if (parts.isEmpty() && r.conflicts.isEmpty()) "이미 모두 들어 있어요." else parts.joinToString(", "), plain(15.0, weight = 700), color = Crayon.Blue)
-            if (link.linked && link.account == null) {
-                Txt("PC 연동 기록도 되살렸어요. 이전에 쓰던 구글 계정을 고르면 기다리던 글을 이어서 보내요.", plain(15.0))
-                StripButton("PC 연동 확인하기") { pages.open(Page.Drive, it) }
-            }
-            if (r.conflicts.isNotEmpty()) Txt("서로 다른 글은 핸드폰의 글을 그대로 두었어요. 백업에 있던 글은 답변의 ‘지난 글’이나 따로 만든 소재에 있어요.\n" +
-                r.conflicts.joinToString("\n") { listOf(it.name, it.question).filter(String::isNotBlank).joinToString(" · ", "• ") }, plain(14.5))
-        }, { Txt("되살리기를 마치지 못했어요.\n${it.message.orEmpty()}", plain(15.0, weight = 700), color = Crayon.Over) })
-        if (desk.hasSamples) StripButton("예시 지우기", height = 62.dp) { desk.clearSamples() }
-        else if (desk.shelf.projects.isNotEmpty()) Unit else StripButton("예시로 둘러보기", height = 62.dp) { desk.addSamples(); pages.close() }
-        Txt("자소서랍 ${BuildConfig.VERSION_NAME} · 글꼴 히조이체, Pretendard (OFL)", plain(13.5), Modifier.padding(top = 14.dp, bottom = 10.dp), color = Crayon.Soft)
-    }
-    Acts { Btn("닫기", R.drawable.btn_blue) { pages.close() } }
 }

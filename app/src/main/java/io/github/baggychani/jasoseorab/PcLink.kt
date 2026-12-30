@@ -45,7 +45,6 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
     var trouble by mutableStateOf<DriveTrouble?>(null); private set
     /** 드라이브에 자소서랍 폴더가 여럿이면 사용자가 고른다. */
     var choices by mutableStateOf<List<PcFolder>>(emptyList()); private set
-    var syncedAt by mutableLongStateOf(0L); private set
     var standing by mutableStateOf(Standing()); private set
     /** 핸드폰의 글을 받을 줄 아는 PC판이 이 폴더를 쓰고 있다. */
     var pcListens by mutableStateOf(false); private set
@@ -55,6 +54,8 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
 
     private val prefs = context.getSharedPreferences("link", Context.MODE_PRIVATE)
     var account by mutableStateOf(prefs.getString("account", null)?.takeIf { it.isNotBlank() }); private set
+    /** PC와 마지막으로 끝까지 주고받은 때. 앱을 다시 열어도 남는다. */
+    var syncedAt by mutableLongStateOf(prefs.getLong("syncedAt", 0L)); private set
     /** 앱을 처음 열었을 때 잇기를 권한 적이 있다. */
     var greeted get() = prefs.getBoolean("greeted", false); set(value) = prefs.edit { putBoolean("greeted", value) }
 
@@ -156,7 +157,7 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
     private suspend fun clearLink() {
         linked = false; seen = null; there.clear(); syncedAt = 0; standing = Standing(); account = null; files = emptyMap()
         token = ""; choices = emptyList(); trouble = null; pcListens = false
-        prefs.edit { remove("account") }
+        prefs.edit { remove("account"); remove("syncedAt") }
         withContext(Dispatchers.IO) { list.delete(); shown.deleteRecursively() }
     }
 
@@ -167,7 +168,7 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
         return result
     }
 
-    private fun work(what: String = "글을 맞추고 있어요", block: suspend () -> Unit) = scope.launch {
+    private fun work(what: String = "PC와 동기화하고 있어요", block: suspend () -> Unit) = scope.launch {
         if (turn.isLocked) return@launch
         takeTurn {
             doing = what
@@ -235,6 +236,7 @@ class PcLink(private val context: Context, private val desk: Desk, private val s
         val found = withContext(Dispatchers.IO) { pc.files(folder).also { if (it != files) list.writeText(PcFile.write(it)) } }
         files = found
         syncedAt = System.currentTimeMillis()
+        prefs.edit { putLong("syncedAt", syncedAt) }
     }
 
     private suspend fun send(pc: PcDrive, folderId: String) {

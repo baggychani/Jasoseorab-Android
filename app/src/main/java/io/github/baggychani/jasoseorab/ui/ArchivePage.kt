@@ -126,7 +126,7 @@ fun ColumnScope.ArchivePage(desk: Desk, link: PcLink) {
     Grab {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Txt("보관함", hand(29.0), Modifier.semantics { heading() })
-            if (count > 0) Txt(if (query.isBlank()) "${count}곳 · 최근 보관순" else "${list.size}곳 / ${count}곳", plain(14.0), color = Crayon.Soft)
+            if (count > 0) Txt(if (query.isBlank()) "${count}개 · 최근 보관순" else "${list.size}개 / ${count}개", plain(14.0), color = Crayon.Soft)
         }
     }
     if (count == 0) {

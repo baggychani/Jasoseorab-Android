@@ -1,0 +1,4 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- 도는 화살표 두 개 -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.3" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4.300,10.500a7.900,7.900 0 0 1 14.100,-3M19,3.600v4.400h-4.400M19.700,13.500a7.900,7.900 0 0 1 -14.100,3M5,20.400v-4.400h4.400" />
+</vector>

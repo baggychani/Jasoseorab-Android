@@ -147,9 +147,9 @@ fun Pick(text: String, label: String, modifier: Modifier = Modifier, hint: Strin
 fun Tag(text: String, modifier: Modifier = Modifier, @DrawableRes art: Int = R.drawable.tag_yellow, width: Dp = 70.dp, height: Dp = 34.dp) =
     // 지원서 안에서는 상자 없이 글씨 색으로만 알린다.
     if (LocalNeat.current) Txt(text, plain(16.0, 1.3, 700), modifier.padding(horizontal = 4.dp), lines = 1,
-        color = when (art) { R.drawable.tag_orange -> Crayon.Over; R.drawable.tag_blue -> Crayon.Blue; else -> Crayon.Soft })
+        color = when (art) { R.drawable.tag_orange, R.drawable.tag_red -> Crayon.Over; R.drawable.tag_blue -> Crayon.Blue; else -> Crayon.Soft })
     else Box(modifier.size(width, height).art(art).padding(horizontal = 6.dp), Alignment.Center) {
-        FitTxt(text, hand(16.0, 1.1), color = if (art == R.drawable.tag_blue) Crayon.Cream else Crayon.FixedInk)
+        FitTxt(text, hand(16.0, 1.1), color = when (art) { R.drawable.tag_red -> Color.White; R.drawable.tag_blue -> Crayon.Cream; else -> Crayon.FixedInk })
     }
 
 /** 여럿 중 하나를 고르는 쪽지들 */

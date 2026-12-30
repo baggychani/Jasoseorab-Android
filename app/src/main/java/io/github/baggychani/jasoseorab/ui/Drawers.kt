@@ -71,6 +71,8 @@ private fun RewindWhenShut(c: Cabinet, d: Drawer, rewind: suspend () -> Unit) {
 
 @DrawableRes
 private fun tagArt(p: Project, days: Int?) = when {
+    // 떨어진 곳은 진행 중인 곳과 한눈에 갈리게 한다.
+    p.status == ProjectStatus.Failed -> R.drawable.tag_red
     p.status.isSubmitted -> R.drawable.tag_yellow
     days != null && days in 0..3 -> R.drawable.tag_orange
     else -> R.drawable.tag_yellow

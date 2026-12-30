@@ -286,14 +286,16 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
                 val small = sheet.page.small
                 Column(
                     (if (sheet.page == Page.Appearance) Modifier.align(Alignment.Center).padding(vertical = 10.dp).width(346.dp).heightIn(max = 360.dp)
+                    else if (sheet.page.wraps) Modifier.align(BiasAlignment(0f, -.2f)).padding(vertical = 10.dp).width(352.dp)
                     else if (small) Modifier.align(BiasAlignment(0f, -.2f)).padding(vertical = 10.dp).width(352.dp).heightIn(max = 460.dp)
                     else if (overview) Modifier.align(Alignment.TopCenter).padding(top = 6.dp).width(390.dp)
                     else Modifier.align(Alignment.TopCenter).padding(vertical = 6.dp).width(390.dp))
-                        .fillMaxHeight()
+                        // 연동과 백업 화면은 내용만큼만 펼친다. 적을 것이 없는 아래쪽을 비워 두지 않는다.
+                        .then(if (sheet.page.wraps) Modifier else Modifier.fillMaxHeight())
                         .onPlaced { sheet.place = it.boundsInRoot() }
                         .graphicsLayer { pose(sheet, h) }
                         .semantics { paneTitle = sheet.page.title }
-                        .art(if (small) R.drawable.sheet_cream else R.drawable.page, extendBottom = overview)
+                        .then(if (sheet.page.wraps) Modifier.wrapArt(R.drawable.sheet_cream) else Modifier.art(if (small) R.drawable.sheet_cream else R.drawable.page, extendBottom = overview))
                         // 종이의 빈 곳을 눌러도 밑의 종이가 눌리지 않게 한다.
                         .pointerInput(Unit) { }
                         // 지원서 종이는 화면 끝까지, 글은 하단 탐색 영역 위까지만.
@@ -306,6 +308,8 @@ fun BoxScope.PageStack(pages: Pages, w: Float, h: Float, content: @Composable Co
 }
 
 private val Page.small get() = this is Page.PickKind || this is Page.Update || this is Page.News || this is Page.AppMenu || this is Page.Appearance
+/** 내용만큼만 펼치는 종이 */
+private val Page.wraps get() = this == Page.Drive || this == Page.Tools
 /** 다가가기 전에 보이던 종이 */
 private val Page.cover get() = when (this) {
     is Page.Note -> if (fresh) R.drawable.strip_yellow else noteCard(id)

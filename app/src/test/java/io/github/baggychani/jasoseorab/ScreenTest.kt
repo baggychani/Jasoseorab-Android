@@ -1,5 +1,10 @@
 package io.github.baggychani.jasoseorab
 
+import org.junit.Assert.assertNull
+import java.io.ByteArrayOutputStream
+import android.content.Intent
+import android.net.Uri
+import android.app.Activity
 import android.content.Context
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.getOrNull
@@ -41,6 +46,7 @@ import io.github.baggychani.jasoseorab.core.Question
 import io.github.baggychani.jasoseorab.core.Shelf
 import io.github.baggychani.jasoseorab.core.search
 import io.github.baggychani.jasoseorab.core.Store
+import io.github.baggychani.jasoseorab.core.TrashKind
 import io.github.baggychani.jasoseorab.core.Updates
 import io.github.baggychani.jasoseorab.ui.AnswerLayout
 import io.github.baggychani.jasoseorab.ui.AnswerPosition
@@ -348,10 +354,34 @@ class ScreenTest {
     @Test @Config(qualifiers = "w411dp-h891dp-night-xhdpi") fun `어두운 화면`() = tour("어둡게")
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `작은 핸드폰과 큰 글씨`() = tour("작게")
 
-    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `백업을 펼친다`() {
-        rule.runOnUiThread { app.desk.addSamples() }; saved()
-        picture("백업")
-        shot("14-백업")
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun `백업하고 버린 지원서를 되살린다`() {
+        val limit = Limit(LimitUnit.Chars, max = 700)
+        val p = Project.new("구름빵집", "제빵", "2099-12-31", limit, listOf(Question.new("지원 동기", limit).write("백업에 담길 답변입니다.", 1)))
+        rule.runOnUiThread { app.desk.addSamples(); app.desk.put(p) }; saved()
+        val at = Uri.parse("content://files/backup.zip"); val zip = ByteArrayOutputStream(); val files = shadowOf(app.contentResolver)
+        // 핸드폰의 파일 화면에서 파일을 골랐다고 친다.
+        fun choose(action: String) {
+            val asked = shadowOf(rule.activity).nextStartedActivityForResult.intent
+            assertEquals(action, asked.action)
+            rule.runOnUiThread { shadowOf(rule.activity).receiveResult(asked, Activity.RESULT_OK, Intent().setData(at)) }
+            rule.waitForIdle()
+        }
+        picture("백업"); shot("14-백업")
+        files.registerOutputStream(at, zip)
+        tap("백업하기"); choose(Intent.ACTION_CREATE_DOCUMENT)
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("마지막 백업: 방금 전").fetchSemanticsNodes().isNotEmpty() }
+
+        rule.runOnUiThread { app.desk.toss(TrashKind.Project, p.id) }
+        rule.waitUntil(5_000) { app.desk.project(p.id) == null }
+        files.registerInputStream(at, zip.toByteArray().inputStream())
+        tap("되살리기"); choose(Intent.ACTION_OPEN_DOCUMENT)
+        // 정하기 전에는 아무것도 넣지 않는다.
+        rule.onNodeWithText("핸드폰에서 고친 글은 그대로 남아요.").assertExists()
+        assertNull(app.desk.project(p.id))
+        rule.onAllNodes(hasText("되살리기") and hasClickAction()).onLast().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("되살렸어요").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("백업에 담길 답변입니다.", app.desk.project(p.id)!!.questions.single().content)
+        shot("14b-되살림")
     }
 
     @Test fun `구글 드라이브로 PC와 이어 글을 받고 고친 글을 올린다`() = FakeDrive().use { drive ->
@@ -397,10 +427,12 @@ class ScreenTest {
         repeat(2) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle() }
         login.expired = true; rule.runOnUiThread { app.link.sync() }; idle()
         shot("18-확인 필요한 서랍장"); picture("PC 연동, 확인 필요"); shot("18-다시 허용하기")
-        login.expired = false; tap("다시 허용하기"); idle()
-        rule.onNodeWithText("지금 맞추기").assertExists()
+        login.expired = false; tap("구글에서 다시 허용"); idle()
+        rule.onNodeWithContentDescription("지금 동기화").assertExists()
+        rule.onNodeWithText("마지막 동기화: 방금 전").assertExists()
         assertEquals("핸드폰에서 고친 답변입니다.", saved().projects.single().questions[0].content)
-        tap("연결 끊기"); tap("한 번 더 누르면 연결을 끊어요"); idle()
+        tap("연동 해제"); tap("취소"); rule.onNodeWithText("PC와 연동되어 있어요").assertExists()
+        tap("연동 해제"); tap("해제"); idle()
         rule.onNodeWithText("구글 계정으로 연동").assertExists()
         assertEquals(1, saved().projects.size)
     }

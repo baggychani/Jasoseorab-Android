@@ -110,8 +110,10 @@ internal fun ColumnScope.AppearancePage() {
                 }
             }
         }
-        Txt("자소서랍 ${BuildConfig.VERSION_NAME}", plain(11.0, 1.4, 435),
-            Modifier.padding(vertical = 12.dp), color = Crayon.Soft.copy(alpha = .8f), lines = 1)
+        Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            for (line in listOf("자소서랍 ${BuildConfig.VERSION_NAME}", "글꼴 히조이체, Pretendard (OFL)"))
+                Txt(line, plain(11.0, 1.5, 435), color = Crayon.Soft.copy(alpha = .8f), lines = 1)
+        }
     }
     Acts { Btn("닫기", R.drawable.btn_blue) { pages.close(sheet) } }
 }

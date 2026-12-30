@@ -339,7 +339,7 @@ private fun HomeAction(title: String, name: String, detail: String, modifier: Mo
 private fun BoxScope.Head(desk: Desk, c: Cabinet, modifier: Modifier) {
     val d = c.active
     val archived = desk.shelf.projects.count { it.isArchived }
-    val count = when (d) { Drawer.Apps -> "${desk.shelf.projects.size - archived}곳"; Drawer.Notes -> "${desk.shelf.materials.size}장"; Drawer.Specs -> "${desk.shelf.specs.size}개" }
+    val count = when (d) { Drawer.Apps -> "${desk.shelf.projects.size - archived}개"; Drawer.Notes -> "${desk.shelf.materials.size}장"; Drawer.Specs -> "${desk.shelf.specs.size}개" }
     val pages = LocalPages.current
     val top = with(LocalDensity.current) { c.frame.top.toDp() }
     Row(modifier.align(Alignment.TopCenter).width(440.dp).requiredHeight(top + 84.dp).graphicsLayer { translationY = -size.height * 1.01f * (1 - c.headShown) }
